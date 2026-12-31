@@ -30,6 +30,9 @@ test('1인 식대를 읽고, 어린이 값·대관료·음주류는 뺀다', () 
   assert.deepEqual(mealPricesIn('식대와 대관료 350만 원'), []);
   assert.deepEqual(mealPricesIn('소인 식대는 20,000원'), [20000]);
   assert.deepEqual(mealPricesIn('총액 1,540만원'), []);
+  // 큰 금액의 앞부분만 식대로 읽지 않습니다.
+  assert.deepEqual(mealPricesIn('정가는 대관료와 식대를 합쳐 19,800,000원부터이고'), []);
+  assert.deepEqual(mealPricesIn('식대 합계 13,400,000원'), []);
   assert.equal(wonOf('9만 5천 원'), 95000);
   assert.equal(wonOf('3.9만원'), 39000);
 });

@@ -1,48 +1,22 @@
-// 브라우저에서 도는 부분: 계산기, 전화해서 적어 두는 표, 질문 복사·보내기, 달력 파일.
+// 브라우저에서 도는 부분: 계산기, 초대한 사람의 답장, 전화해서 적어 두는 표, 달력 파일.
 // 숫자는 이 기기(localStorage)에만 저장하고 서버로 보내지 않습니다.
+// 지역 자료는 regions.js, 부모님과 초대받은 사람이 여는 화면은 guests.js, 카메라로 놓아 보기는 room.js가 맡습니다.
 
+import { $, $$, bindRoom, calm, comma, config, digits, isRecord, make, out, store, todayYmd } from './base.js';
+import { initGuestPages } from './guests.js';
+import { initRegionPicker } from './regions.js';
+import { copy, pageUrl, send, tell as say } from './send.js';
 import { countedWords, gapWords, startWords } from '../lib/basis.mjs';
 import { emptyChairs, parseState, toQuery, won, clean } from '../lib/calc.mjs';
+import { chairStrip } from '../lib/chairs.mjs';
 import { fitDots, gapFigures, gapNote, moreWords, roomChoices } from '../lib/gap.mjs';
 import { seatPlan, seatSvg } from '../lib/seatmap.mjs';
 import { procession, emptySoFar } from '../lib/procession.mjs';
 import { livingSvg, livingWords } from '../lib/room.mjs';
 import { figureWords, fitWords, hallWords, mergeSaid } from '../lib/said.mjs';
-import { resultWords, asksText, askAgain, askLive, askText, backLines, replyText, shareText, sideName, icsFor, moneyEm, showNote, showStart, toldWords } from '../lib/words.mjs';
+import { inviteQuery, inviteText, inviteWords, replyFrom, seatHead, seatLines, takeSeat } from '../lib/seat.mjs';
+import { resultWords, asksText, askAgain, askText, backLines, satWords, shareText, sideName, icsFor, moneyEm, showNote, showStart } from '../lib/words.mjs';
 
-const $ = (sel, root = document) => root.querySelector(sel);
-const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
-const config = JSON.parse($('#ec-config')?.textContent || '{}');
-const comma = (n) => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-const digits = (v) => Number(String(v ?? '').replace(/[^\d]/g, '')) || 0;
-
-// 저장할 수 없는 브라우저(사생활 보호 모드 등)에서는 이 창이 열려 있는 동안만 기억합니다.
-const memory = new Map();
-const isRecord = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-// 저장된 값이 기대한 모양(묶음이면 묶음, 글자면 글자)일 때만 씁니다. 아니면 없는 것으로 봅니다.
-const fits = (v, fallback) => (fallback === null || isRecord(fallback) ? isRecord(v) : typeof v === typeof fallback);
-const store = {
-  get(key, fallback) {
-    try {
-      const raw = localStorage.getItem(`ec:${key}`);
-      if (raw != null) {
-        const v = JSON.parse(raw);
-        if (fits(v, fallback)) return v;
-      }
-    } catch {
-      /* 아래 메모리 값을 씁니다. */
-    }
-    return memory.has(key) ? memory.get(key) : fallback;
-  },
-  set(key, value) {
-    memory.set(key, value);
-    try {
-      localStorage.setItem(`ec:${key}`, JSON.stringify(value));
-    } catch {
-      /* 메모리에만 둡니다. */
-    }
-  },
-};
 // 적어 둔 홀 가운데 모양이 맞는 것만 돌려줍니다.
 function readHalls() {
   const all = store.get('halls', {});
@@ -98,8 +72,10 @@ function writeForm(s) {
   }
 }
 
-function out(name, root = document) {
-  return $(`[data-out="${name}"]`, root);
+/** 빈 의자 수와 값. 하객이 들어오는 장면과 답장을 넣는 장면에서 고쳐 씁니다. */
+function paintCount(empty, money) {
+  out('headline').textContent = `빈 의자 ${comma(empty)}개`;
+  out('money').textContent = won(money);
 }
 
 function render(announce = true) {
@@ -113,6 +89,8 @@ function render(announce = true) {
   out('headline').textContent = w.headline;
   out('money').textContent = w.money;
   out('money').style.setProperty('--em', moneyEm(w.money));
+  out('chairs').innerHTML = chairStrip(r.emptySeats);
+  out('chairs').hidden = false;
   const how = out('how');
   how.textContent = w.how;
   how.classList.remove('is-note');
@@ -145,7 +123,10 @@ function render(announce = true) {
 
 // 숫자는 바로 이 기기에 저장합니다. 주소는 브라우저가 잦은 변경을 막으므로 조금 모았다가 바꿉니다.
 let urlTimer = 0;
+let newSeats = null; // 방금 연 답장까지 넣은 묶음. 하객 수를 저장할 때 함께 저장해, 같은 답장을 두 번 세지 않습니다.
 function remember() {
+  if (newSeats) store.set('seats', newSeats);
+  newSeats = null;
   store.set('guests', { groom: state.groom, bride: state.bride, kids: state.kids, kidPrice: state.kidPrice, kidsSeparate: state.kidsSeparate });
   store.set(`calc:${form.dataset.page}`, { guarantee: state.guarantee, mealPrice: state.mealPrice, split: state.split, group: start.group, basis: start.basis });
   clearTimeout(urlTimer);
@@ -154,6 +135,14 @@ function remember() {
     url.search = toQuery(state);
     history.replaceState(null, '', url);
   }, 400);
+}
+
+/** 지금 보는 페이지를 넣어 둔 숫자 그대로 여는 주소. */
+function hereUrl() {
+  const url = new URL(location.href);
+  url.search = state ? toQuery(state) : '';
+  url.hash = '';
+  return url.toString();
 }
 
 function update({ fromForm = true, announce = true } = {}) {
@@ -183,6 +172,10 @@ function initCalculator() {
   // 부모님 답장(?from=b&b=100)에는 한쪽 하객 수만 담겨 있습니다. 나머지는 이 기기에 저장된 숫자를 그대로 씁니다.
   const from = ['g', 'b'].find((side) => params.get('from') === side && params.has(side));
   const saved = store.get(`calc:${form.dataset.page}`, null);
+  // 초대한 사람의 답장(?sit=2&s=g&r=…). try=1이면 받는 사람 화면을 먼저 보던 중이라 저장하지 않습니다.
+  const reply = replyFrom(params);
+  const trial = params.get('try') === '1';
+  let got = null;
   if (hasQuery && !from) {
     state = parseState(params, defaults);
   } else {
@@ -194,6 +187,10 @@ function initCalculator() {
       ...flagOf(saved, 'split'),
     });
     if (from) state = clean({ ...state, [from === 'g' ? 'groom' : 'bride']: digits(params.get(from)) });
+    if (reply) {
+      got = takeSeat(state, trial ? {} : store.get('seats', {}), reply);
+      state = got.state;
+    }
   }
   // 지난번에 고른 지역 묶음은 그때 숫자가 그대로일 때만 되살립니다.
   if (saved?.guarantee === state.guarantee && saved?.mealPrice === state.mealPrice && groupOf(saved.group)) {
@@ -204,8 +201,10 @@ function initCalculator() {
   }
   writeForm(state);
   render(false);
-  initBack(from ? { side: from, n: from === 'g' ? state.groom : state.bride, known: Boolean(guests) } : null, guests);
-  if (from) remember();
+  if (got) initReply({ reply, ...got, known: Boolean(guests) }, trial);
+  else initBack(from ? { side: from, n: from === 'g' ? state.groom : state.bride, known: Boolean(guests) } : null, guests);
+  // 적어 둔 숫자가 없는 브라우저(카카오톡 안에서 연 화면 등)에서는 주소를 그대로 두어, 계산하던 브라우저로 옮겨 열 수 있게 합니다.
+  if (guests && (from || (got && !trial))) remember();
 
   form.addEventListener('input', (e) => {
     if (['group', 'basis'].includes(e.target.name)) return;
@@ -248,6 +247,9 @@ function initCalculator() {
       state = clean(defaults);
       Object.assign(start, { group: form.dataset.group, basis: form.dataset.basis, wanted: form.dataset.basis || 'kca' });
       out('start-hint').textContent = out('start-hint').dataset.first;
+      newSeats = {};
+      store.set('seats', {});
+      paintSat();
     }
     if (note) {
       note.hidden = !said;
@@ -257,11 +259,6 @@ function initCalculator() {
     update({ fromForm: false });
     sheet.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   });
-}
-
-function todayYmd() {
-  const d = new Date();
-  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
 }
 
 /** 다시 온 사람에게 지난번 계산, 남은 날, 새로 받은 답을 맨 위에 적어 줍니다. */
@@ -278,11 +275,80 @@ function initBack(reply, guests) {
     week: config.week,
     told: config.told,
     said: groupOf(start.group)?.ai ? { key: start.group, name: groupOf(start.group).name, guarantee: groupOf(start.group).ai.guarantee } : null,
+    seats: store.get('seats', {}),
   });
   box.hidden = !lines.length;
-  box.replaceChildren(...lines.map((s) => Object.assign(document.createElement('li'), { textContent: s })));
+  box.replaceChildren(...lines.map((s) => make('li', { textContent: s })));
   const said = Object.fromEntries(Object.entries(config.groups ?? {}).filter(([, n]) => n.ai).map(([key, n]) => [key, n.ai.guarantee]));
   store.set('seen', { at: today, week: config.week, ...config.told, said });
+}
+
+/* ---------- 빈 의자에 초대하기 ----------
+   초대장과 답장은 주소로만 오갑니다(src/lib/seat.mjs). 답장을 열면 앉기로 한 사람만큼 의자가 하나씩 사라집니다. */
+
+// 답장을 연 뒤 의자가 빠지기 시작할 때까지(밀리초). 제목을 읽을 시간입니다. 시연 영상(scripts/film.mjs)도 이 수를 봅니다.
+const SEAT_WAIT = 950;
+let seating = null;
+
+function paintSat() {
+  const el = out('sat');
+  if (el) el.textContent = satWords(store.get('seats', {}));
+}
+
+/** 답장으로 연 화면. 제목과 소개 글 자리에 누가 앉기로 했는지 적고, 의자 줄에서 그만큼을 지웁니다. */
+function initReply(got, trial) {
+  if (trial) history.replaceState(null, '', location.pathname);
+  else newSeats = got.taken;
+  const [first, ...notes] = seatLines(got);
+  out('h1').textContent = seatHead(got);
+  out('lead').textContent = first;
+  const note = trial ? '미리 보기라서 저장하지 않았습니다.' : notes.join(' ');
+  $('.hero .src')?.replaceWith(...(note ? [make('p', { className: 'hint', textContent: note })] : []));
+  playSeat(got);
+}
+
+function playSeat({ before, after }) {
+  const to = after.emptySeats;
+  if (calm() || before.emptySeats <= to) return;
+  const price = after.input.mealPrice;
+  const me = {};
+  seating = me;
+  $('.r-text', sheet).setAttribute('aria-live', 'off');
+  const paint = (left) => {
+    paintCount(left, left * price);
+    out('chairs').innerHTML = chairStrip(left);
+  };
+  paint(before.emptySeats);
+  const leave = (left) => {
+    if (seating !== me) return;
+    paint(left);
+    if (left === to) {
+      endSeat();
+      return;
+    }
+    const chair = $$('.c', out('chairs')).at(-1);
+    chair.style.transformBox = 'fill-box';
+    chair.style.transformOrigin = 'center';
+    chair.animate([{ transform: 'none', opacity: 1 }, { transform: 'scale(1.5)', opacity: 1, offset: 0.45 }, { transform: 'translateY(-14px) scale(.4)', opacity: 0 }], { duration: 560, easing: 'ease-in', fill: 'forwards' }).onfinish = () => leave(left - 1);
+  };
+  setTimeout(() => leave(before.emptySeats), SEAT_WAIT);
+}
+
+function endSeat() {
+  if (!seating) return;
+  seating = null;
+  $('.r-text', sheet).setAttribute('aria-live', 'polite');
+}
+
+function initInvite() {
+  paintSat();
+  for (const link of $$('[data-invite-link]')) {
+    // 다른 페이지에서 초대하러 갈 때는 지금 숫자를 홈으로 가져갑니다. 답장은 홈에서 열립니다.
+    link.addEventListener('click', () => {
+      if (form.dataset.page !== 'home') store.set('calc:home', { guarantee: state.guarantee, mealPrice: state.mealPrice, split: state.split, group: start.group, basis: start.basis });
+      store.set('guests', { groom: state.groom, bride: state.bride, kids: state.kids, kidPrice: state.kidPrice, kidsSeparate: state.kidsSeparate });
+    });
+  }
 }
 
 /* ---------- 예식 날 미리 보기 ----------
@@ -291,9 +357,9 @@ function initBack(reply, guests) {
    의자가 제자리에서 하나씩 채워집니다. */
 
 let show = null;
-const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function endShow() {
+  endSeat();
   if (!show) return;
   const { raf, running, clock } = show;
   show = null;
@@ -326,6 +392,8 @@ function playShow() {
   if (away) sheet.scrollIntoView({ block: 'start', behavior: quiet ? 'instant' : 'smooth' });
   const lead = away && !quiet ? 500 : 300;
 
+  // 의자 줄은 접어 둡니다. 좌석 그림에서 같은 의자가 차고, 금액과 그림이 한 화면에 들어와야 합니다.
+  out('chairs').hidden = true;
   const map = out('map');
   map.innerHTML = seatSvg(plan, { under: true });
   const chairs = $$('.ch', map);
@@ -366,8 +434,7 @@ function playShow() {
     if (empty !== shown) {
       // 숫자가 줄어도 글자 크기가 출렁이지 않게, 처음 금액의 폭에 맞춘 크기를 끝까지 씁니다.
       if (shown < 0) out('money').style.setProperty('--em', moneyEm(won(empty * mealPrice)));
-      out('headline').textContent = `빈 의자 ${comma(empty)}개`;
-      out('money').textContent = won(empty * mealPrice);
+      paintCount(empty, empty * mealPrice);
       shown = empty;
     }
     show.raf = requestAnimationFrame(tick);
@@ -376,6 +443,7 @@ function playShow() {
   $('[data-show]').textContent = '건너뛰기';
   clock.onfinish = () => {
     render();
+    out('chairs').hidden = true;
     tell(showNote(emptyChairs(state)));
   };
   tick();
@@ -394,7 +462,8 @@ function initShow() {
    카메라 화면을 다루는 코드는 단추를 눌렀을 때만 받습니다(room.js). */
 
 function paintLiving(_, r) {
-  for (const btn of $$('[data-room]')) btn.hidden = r.emptySeats === 0;
+  for (const btn of $$('[data-room], [data-invite-link]')) btn.hidden = r.emptySeats === 0;
+  if (out('invite-say')) out('invite-say').textContent = inviteWords(r);
   const box = $('[data-living]');
   if (!box) return;
   out('living', box).innerHTML = livingSvg(r.emptySeats);
@@ -413,26 +482,8 @@ function ownChoices() {
 }
 
 function initRoom() {
-  const bind = (btn, choicesOf) => {
-    const label = $('[data-label]', btn);
-    const name = label.textContent;
-    btn.addEventListener('click', async () => {
-      // 아이폰은 누른 바로 그 순간에만 기울기 센서를 켜도 되는지 물을 수 있습니다.
-      if (matchMedia('(pointer: coarse)').matches) window.DeviceOrientationEvent?.requestPermission?.().catch(() => {});
-      btn.disabled = true;
-      label.textContent = '의자를 옮기는 중';
-      try {
-        const { openRoom } = await import(`${config.base}${config.room}`);
-        openRoom({ choices: choicesOf(), site: config.url.replace(/^https?:\/\//, ''), calm: calm(), back: btn });
-        label.textContent = name;
-      } catch {
-        label.textContent = '불러오지 못했습니다. 다시 누르기';
-      }
-      btn.disabled = false;
-    });
-  };
-  for (const btn of $$('[data-room]')) bind(btn, ownChoices);
-  for (const btn of $$('[data-gap-room]')) bind(btn, () => roomChoices(state, groupOf(gapKey())));
+  for (const btn of $$('[data-room]')) bindRoom(btn, ownChoices, hereUrl);
+  for (const btn of $$('[data-gap-room]')) bindRoom(btn, () => roomChoices(state, groupOf(gapKey())), hereUrl);
 }
 
 /* ---------- AI가 말한 보증인원과 조사한 보증인원 견주기 ---------- */
@@ -575,7 +626,7 @@ function buildHallRow({ slug, name, meta = '', link = '', genrank = '', figures 
     m.className = 'hall-meta';
     m.textContent = meta ? `${meta} ` : '';
     if (genrank) {
-      const a = Object.assign(document.createElement('a'), { href: genrank, rel: 'noopener', textContent: 'GenRank.com에서 보기' });
+      const a = Object.assign(document.createElement('a'), { href: genrank, rel: 'noopener', textContent: 'GenRank.com 페이지' });
       m.append(a);
     }
     head.append(m);
@@ -671,103 +722,19 @@ function paintAgain() {
   if (box) out('again', box).textContent = askAgain(emptyChairs(state), box.dataset.where);
 }
 
-/* ---------- 지역을 골라 이름이 나온 곳 불러오기 ---------- */
-
-function initRegionPicker() {
-  const pick = $('[data-region-pick]');
-  const box = $('[data-region-out]');
-  if (!pick || !box) return;
-  const idle = [...box.childNodes];
-  let token = 0;
-
-  const say = (text, cls = 'loading') => {
-    box.replaceChildren(Object.assign(document.createElement('p'), { className: cls, textContent: text }));
-  };
-
-  async function load(slug) {
-    const mine = (token += 1);
-    if (!slug) {
-      box.replaceChildren(...idle);
-      return;
-    }
-    say('이름이 나온 곳을 불러오는 중입니다.');
-    const slow = setTimeout(() => { if (mine === token) say('평소보다 오래 걸립니다. 조금만 기다려 주세요.'); }, 4000);
-    const ctrl = new AbortController();
-    const giveUp = setTimeout(() => ctrl.abort(), 15000);
-    try {
-      const res = await fetch(`${config.base}data/r/${encodeURIComponent(slug)}.json`, { signal: ctrl.signal });
-      if (!res.ok) throw new Error(String(res.status));
-      const data = await res.json();
-      if (mine !== token) return;
-      const frag = document.createDocumentFragment();
-      const lead = document.createElement('p');
-      lead.className = 'region-lead';
-      lead.textContent = data.answers ? `“${data.question.text}”라고 물었습니다. ${toldWords(data.answers, data.said, data.pay)} ` : `“${data.question.text}”라고 물었지만 이번 측정 주에는 글로 된 답이 없었습니다. `;
-      lead.append(Object.assign(document.createElement('a'), { href: `${config.base}r/${encodeURIComponent(slug)}/`, textContent: `${data.name} 페이지에서 답마다 보기` }));
-      frag.append(lead);
-      if (!data.halls.length) {
-        frag.append(Object.assign(document.createElement('p'), { className: 'empty', textContent: '이 질문의 AI 답에는 웨딩홀 이름이 나오지 않았습니다. 알아보는 홀이 있다면 아래에 직접 적어 넣으세요.' }));
-      } else {
-        const ul = document.createElement('ul');
-        ul.className = 'rows hall-list';
-        ul.dataset.hallList = '';
-        for (const h of data.halls) {
-          ul.append(buildHallRow({
-            slug: h.slug,
-            name: h.name,
-            meta: `AI ${h.models}곳이 이름을 댐, 4주 동안 ${comma(h.mentions)}번`,
-            link: h.page ? `${config.base}hall/${encodeURIComponent(h.slug)}/` : '',
-            genrank: entityUrl(h.slug),
-            figures: h.figures,
-          }));
-        }
-        frag.append(ul);
-      }
-      const src = document.createElement('p');
-      src.className = 'src';
-      const [y, m, d] = String(data.week_start).split('-').map(Number);
-      const week = y && m && d ? `${y}년 ${m}월 ${d}일` : data.week_start;
-      src.append(Object.assign(document.createElement('strong'), { textContent: '출처: GenRank.com' }), ' ', Object.assign(document.createElement('span'), { className: 'nb', textContent: `측정 주 ${week}` }), ' ');
-      src.append(Object.assign(document.createElement('a'), { href: `https://www.genrank.com/ko-kr/q/${encodeURIComponent(data.question.slug)}`, rel: 'noopener', textContent: 'GenRank.com에서 이 질문의 답 원문 보기' }));
-      frag.append(src);
-      box.replaceChildren(frag);
-      store.set('region', slug);
-      const again = $('[data-again]');
-      if (again) again.dataset.where = data.name;
-      paintAgain();
-      const now = groupOf(start.group)?.[start.basis];
-      const untouched = now && state.guarantee === now.guarantee && state.mealPrice === now.mealPrice;
-      if (untouched && form.dataset.page === 'home' && start.group !== data.group && groupOf(data.group)) {
-        start.group = data.group;
-        fillStart();
-        pickGap(start.group);
-      }
-      paintAllHalls();
-    } catch (err) {
-      if (mine !== token) return;
-      const p = Object.assign(document.createElement('p'), { className: 'error', textContent: err?.name === 'AbortError' ? '15초 안에 받지 못했습니다. 연결을 확인하고 다시 시도해 주세요. ' : '이 지역 자료를 불러오지 못했습니다. ' });
-      const retry = Object.assign(document.createElement('button'), { type: 'button', className: 'btn btn-line', textContent: '다시 불러오기' });
-      retry.addEventListener('click', () => load(slug));
-      p.append(retry);
-      box.replaceChildren(p);
-    } finally {
-      clearTimeout(slow);
-      clearTimeout(giveUp);
-    }
+/** 지역 자료를 받으면 계산기의 묶음과 다시 물을 질문을 그 지역에 맞춥니다. 숫자를 고친 뒤라면 그대로 둡니다. */
+function onRegion(data) {
+  const again = $('[data-again]');
+  if (again) again.dataset.where = data.name;
+  paintAgain();
+  const now = groupOf(start.group)?.[start.basis];
+  const untouched = now && state.guarantee === now.guarantee && state.mealPrice === now.mealPrice;
+  if (untouched && form.dataset.page === 'home' && start.group !== data.group && groupOf(data.group)) {
+    start.group = data.group;
+    fillStart();
+    pickGap(start.group);
   }
-
-  pick.addEventListener('change', () => load(pick.value));
-  for (const chip of $$('[data-region]')) {
-    chip.addEventListener('click', () => {
-      pick.value = chip.dataset.region;
-      load(pick.value);
-    });
-  }
-  const last = store.get('region', '');
-  if (last && pick.querySelector(`option[value="${CSS.escape(last)}"]`)) {
-    pick.value = last;
-    load(last);
-  }
+  paintAllHalls();
 }
 
 /* ---------- 물어볼 질문: 표시, 복사, 보내기, 달력 ---------- */
@@ -782,59 +749,18 @@ function initAsks() {
       store.set('asks', cur);
     });
   }
-  const tell = (text, status = out('status')) => {
-    if (!status) return;
-    status.textContent = '';
-    requestAnimationFrame(() => { status.textContent = text; });
-  };
-  const copy = async (text) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      const ta = Object.assign(document.createElement('textarea'), { value: text });
-      ta.setAttribute('readonly', '');
-      ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
-      document.body.append(ta);
-      ta.select();
-      let ok = false;
-      try { ok = document.execCommand('copy'); } catch { ok = false; }
-      ta.remove();
-      return ok;
-    }
-  };
-  const shareUrl = () => {
-    const url = new URL(location.href);
-    url.search = state ? toQuery(state) : '';
-    url.hash = '';
-    return url.toString();
-  };
-  // 휴대폰의 보내기 창을 띄우고, 보내기 창이 없는 브라우저에서는 글을 복사합니다.
-  const send = async (text, copied, status) => {
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: '빈 의자값', text });
-        tell('보냈습니다.', status);
-        return;
-      } catch (err) {
-        if (err?.name === 'AbortError') return;
-      }
-    }
-    tell((await copy(text)) ? copied : '복사하지 못했습니다. 주소창의 주소를 직접 복사해 주세요.', status);
-  };
-  const pageUrl = (path, query) => `${new URL(config.base + path, location.href)}?${query}`;
+  const tell = (text, status = out('status')) => say(text, status);
   document.addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-act]');
     if (!btn) return;
     if (btn.dataset.act === 'ask') {
       const { side } = btn.dataset;
-      const status = out('ask-status');
-      status.hidden = false;
-      await send(askText(side, pageUrl('ask/', `s=${side}&${toQuery(state)}`)), `${sideName(side)} 부모님께 보낼 글을 복사했습니다. 대화창에 붙여 넣으세요.`, status);
+      await send(askText(side, pageUrl('ask/', `s=${side}&${toQuery(state)}`)), `${sideName(side)} 부모님께 보낼 글을 복사했습니다. 대화창에 붙여 넣으세요.`, out('ask-status'));
     }
-    if (btn.dataset.act === 'reply') {
-      const { side, n } = askp();
-      await send(replyText(side, n, pageUrl('', `from=${side}&${side}=${n}`)), '답장을 복사했습니다. 대화창에 붙여 넣어 보내 주세요.', out('askp-status'));
+    if (btn.dataset.act === 'invite') {
+      const { side } = btn.dataset;
+      const date = store.get('wedding', null)?.weddingDate ?? '';
+      await send(inviteText(pageUrl('seat/', inviteQuery({ side, date: date >= todayYmd() ? date : '' }))), `${sideName(side)} 손님에게 보낼 초대장을 복사했습니다. 대화창에 붙여 넣으세요.`, out('invite-status'));
     }
     if (btn.dataset.act === 'copy') {
       const ok = await copy(asksText({ kids: state?.kids > 0 }));
@@ -845,7 +771,7 @@ function initAsks() {
       tell(ok ? '복사했습니다. AI 대화창에 붙여 넣으세요.' : '복사하지 못했습니다. 글을 길게 눌러 직접 복사해 주세요.', out('again-status'));
     }
     if (btn.dataset.act === 'share') {
-      await send(shareText(emptyChairs(state), shareUrl()), '계산 결과와 질문, 같은 숫자가 열리는 주소를 복사했습니다.');
+      await send(shareText(emptyChairs(state), hereUrl()), '계산 결과와 질문, 같은 숫자가 열리는 주소를 복사했습니다.', out('status'));
     }
   });
   for (const f of $$('[data-remind]')) {
@@ -856,7 +782,7 @@ function initAsks() {
       e.preventDefault();
       const weddingDate = f.elements.weddingDate.value;
       const daysBefore = digits(f.elements.daysBefore.value) || 14;
-      const ics = icsFor({ weddingDate, daysBefore, url: shareUrl(), today: todayYmd() });
+      const ics = icsFor({ weddingDate, daysBefore, url: hereUrl(), today: todayYmd() });
       if (!ics) {
         tell('예식 날짜를 먼저 골라 주세요.');
         f.elements.weddingDate.focus();
@@ -873,46 +799,10 @@ function initAsks() {
   }
 }
 
-/* ---------- 부모님이 하객 수를 답장하는 화면 ---------- */
-
-const askBox = $('[data-askp]');
-
-/** 지금 묻는 쪽, 고른 하객 수, 그 수로 한 계산. */
-function askp() {
-  const params = new URLSearchParams(location.search);
-  const side = params.get('s') === 'g' ? 'g' : 'b';
-  const given = parseState(params, JSON.parse(askBox.dataset.defaults));
-  const key = side === 'g' ? 'groom' : 'bride';
-  const input = $('[data-askp-n]', askBox);
-  const n = input.dataset.touched ? clean({ [key]: digits(input.value) })[key] : given[key];
-  return { side, n, result: emptyChairs({ ...given, [key]: n }) };
-}
-
-function initAskPage() {
-  const input = $('[data-askp-n]', askBox);
-  const paint = () => {
-    const { side, n, result } = askp();
-    out('askp-side').textContent = sideName(side);
-    if (document.activeElement !== input) input.value = comma(n);
-    out('askp-live').textContent = askLive(result);
-    $('[data-act="reply"]', askBox).textContent = `${comma(n)}명으로 답장하기`;
-  };
-  input.addEventListener('input', () => { input.dataset.touched = '1'; paint(); });
-  input.addEventListener('blur', paint);
-  for (const b of $$('[data-askp-step]', askBox)) {
-    b.addEventListener('click', () => {
-      input.value = comma(Math.max(0, askp().n + Number(b.dataset.askpStep)));
-      input.dataset.touched = '1';
-      paint();
-    });
-  }
-  paint();
-}
-
-if (askBox) initAskPage();
 if (form && sheet) {
   initCalculator();
   initShow();
+  initInvite();
   initRoom();
   initGap();
   listeners.push(paintGap, paintAgain, paintLiving);
@@ -920,7 +810,8 @@ if (form && sheet) {
   paintGap();
   paintAgain();
   initHalls();
-  initRegionPicker();
+  initRegionPicker({ buildRow: buildHallRow, onRegion });
 }
 initAsks();
+initGuestPages();
 document.documentElement.classList.add('js');

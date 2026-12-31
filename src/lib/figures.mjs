@@ -155,7 +155,7 @@ export function guaranteesIn(sentence) {
   return [...out].sort((a, b) => a - b);
 }
 
-const UNIT = String.raw`(?:\d{1,2}(?:\.\d{1,2})?\s*만\s*(?:\d\s*천|\d{1,3}(?:,\d{3})|\d{4})?\s*(?:원)?|\d{2,3},\d{3}\s*원?|\d{5,6}\s*원)`;
+const UNIT = String.raw`(?:\d{1,2}(?:\.\d{1,2})?\s*만\s*(?:\d\s*천|\d{1,3}(?:,\d{3})|\d{4})?\s*(?:원)?|\d{2,3},\d{3}(?!,?\d)\s*원?|\d{5,6}\s*원)`;
 const SHORT_PAIR = /^(\d{1,2}(?:\.\d{1,2})?)\s*[~–-]\s*(\d{1,2}(?:\.\d{1,2})?)\s*만/; // "4~5만 원대"
 const FIRST = new RegExp(`^${UNIT}`);
 const SECOND = new RegExp(String.raw`^\s*(?:원)?(?:대)?\s*(?:[~–-]|에서)\s*(${UNIT})`);

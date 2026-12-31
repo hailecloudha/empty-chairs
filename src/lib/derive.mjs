@@ -6,7 +6,7 @@
 
 import { readAnswer, FLAG_KEYS, QUOTE_ORDER } from './mentions.mjs';
 import { figuresIn } from './figures.mjs';
-import { saidByGroup } from './said.mjs';
+import { priceGap, saidByGroup } from './said.mjs';
 
 // 질문마다 남기는 예식장 수. 화면에도 이만큼만 싣습니다.
 export const TOP_HALLS = 8;
@@ -183,12 +183,31 @@ export function tally(answerLists = []) {
 }
 
 /**
+ * 같은 주, 같은 질문에 답한 AI끼리 한 예식장의 1인 식대를 얼마나 다르게 말했는지.
+ * compared는 두 AI 이상이 식대를 말한 횟수, rows는 말한 식대가 겹치지 않는 곳(크게 벌어진 순서)입니다.
+ */
+export function priceClashes(questions = []) {
+  const said = ({ model_id, price, about }) => ({ model_id, price, about });
+  let compared = 0;
+  const rows = [];
+  for (const q of questions) {
+    for (const h of q.halls ?? []) {
+      const found = priceGap(h.said);
+      if (!found) continue;
+      compared += 1;
+      if (found.gap > 0) rows.push({ slug: h.slug, name: h.name, question: q.slug, gap: found.gap, low: said(found.low), high: said(found.high) });
+    }
+  }
+  return { compared, rows: rows.sort((a, b) => b.gap - a.gap) };
+}
+
+/**
  * 주별로 쌓아 두는 기록. 답마다 무슨 말을 했는지와, 덜 와도 낸다고 알려 준 답은 그 문장(90자 이내)을 남깁니다.
- * AI가 예식장마다 말한 숫자는 지역 묶음의 가운데 값과 예식장 수만 남기고 이름은 남기지 않습니다.
+ * AI가 예식장마다 말한 숫자는 지역 묶음의 가운데 값과 예식장 수만 남깁니다. 이름은 AI끼리 식대가 어긋난 예식장(한 주에 몇 곳)만 남깁니다.
  */
 export function weekRecord(questions = [], groupOf = () => null) {
   const weeks = questions.map((q) => q.week_start).filter(Boolean).sort();
-  const record = { week_start: weeks.at(-1) ?? null, said: saidByGroup(hallIndex(questions).values(), groupOf), questions: {} };
+  const record = { week_start: weeks.at(-1) ?? null, said: saidByGroup(hallIndex(questions).values(), groupOf), clash: priceClashes(questions), questions: {} };
   for (const q of questions) {
     record.questions[q.slug] = q.answers.map((a) => ({ model_id: a.model_id, status: a.status, flags: a.flags, ...(a.flags?.pay && a.snippets?.pay ? { quote: a.snippets.pay } : {}) }));
   }
@@ -203,11 +222,22 @@ export function groupLookup(regions = []) {
 
 const DAY = 86_400_000;
 
+/** 주마다 센 식대 비교를 더합니다. 한 예식장이 여러 주에 어긋났으면 가장 크게 벌어진 주만 목록에 남깁니다. */
+function sumClashes(records) {
+  const list = records.filter((r) => r.clash);
+  const all = list.flatMap((r) => r.clash.rows.map((c) => ({ ...c, week_start: r.week_start }))).sort((a, b) => b.gap - a.gap);
+  return {
+    compared: list.reduce((n, r) => n + r.clash.compared, 0),
+    count: all.length,
+    rows: all.filter((c, i) => all.findIndex((o) => o.slug === c.slug) === i),
+  };
+}
+
 /**
  * 주별 기록에서 가장 최근 주까지 span주 안의 것만 골라 주마다 세고, 모두 더합니다.
  * @returns {{weeks: object[], total: object, told: object[], models: Map<string, object>, questions: Map<string, object>, from: string, to: string}|null}
  *   told는 덜 와도 낸다고 알려 준 답(최근 주부터), models는 AI마다, questions는 질문마다 센 것.
- *   weeks[].said는 그 주에 AI가 말한 숫자의 묶음별 가운데 값
+ *   weeks[].said는 그 주에 AI가 말한 숫자의 묶음별 가운데 값, clash는 AI끼리 식대가 어긋난 횟수와 예식장
  */
 export function recentWeeks(records = [], span = 4) {
   const sorted = records.filter((r) => r?.week_start && r.questions).sort((a, b) => a.week_start.localeCompare(b.week_start));
@@ -225,6 +255,7 @@ export function recentWeeks(records = [], span = 4) {
     told: picked.toReversed().flatMap((r) => Object.entries(r.questions).flatMap(([slug, list]) => list.filter((a) => a.status === 'ok' && a.flags?.pay).map((a) => ({ week_start: r.week_start, slug, model_id: a.model_id, quote: a.quote ?? '' })))),
     models: new Map([...byModel].map(([id, list]) => [id, tally([list])])),
     questions: new Map([...byQuestion].map(([slug, rows]) => [slug, tally(rows.map(([, list]) => list))])),
+    clash: sumClashes(picked),
     from: picked[0].week_start,
     to: last.week_start,
   };

@@ -8,8 +8,9 @@ import { defaultsFor } from '../lib/kca.mjs';
 import { FLAG_LABELS } from '../lib/mentions.mjs';
 import { differs, figureWords, mergeSaid, saidWords } from '../lib/said.mjs';
 import { askLive, sideName, toldWords } from '../lib/words.mjs';
+import { seatPicture } from '../lib/room.mjs';
 import {
-  shell, crumbs, crumbsLd, calculator, moreLine, gapSection, livingBlock, asksBlock, answersPicture, weeksPicture, againBlock, saidList, sourceLine, hallList, shownHalls, shownNote, myHalls, dataNotice,
+  shell, shortSource, crumbs, crumbsLd, calculator, moreLine, gapSection, livingBlock, inviteBlock, clashSection, clashLine, loadingWords, asksBlock, answersPicture, weeksPicture, againBlock, saidList, sourceLine, hallList, shownHalls, shownNote, myHalls, dataNotice,
   esc, num, seg, href, absUrl, links, dateWords,
 } from './parts.mjs';
 
@@ -91,12 +92,22 @@ function byModelTable(ctx) {
   return `<table class="flags flags-3"><caption class="sr-only">AI마다 보증인원을 말한 답과 덜 와도 낸다고 알려 준 답의 수</caption><thead><tr><th scope="col">AI</th><th scope="col">보증인원</th><th scope="col">덜 와도 낸다</th></tr></thead><tbody>${rows.map((r) => `<tr><th scope="row">${esc(r.name)}<span class="of">답 ${num(r.answers)}편</span></th><td>${num(r.said)}편</td><td>${num(r.pay)}편</td></tr>`).join('')}</tbody></table>`;
 }
 
+/** 질문 이름마다 질문 글과, 그 질문을 다룬 이 사이트의 주소. */
+const askedWhere = (ctx) => new Map([
+  ...(ctx.data?.questions ?? []).map((q) => [q.slug, { text: q.text, path: `q/${seg(q.slug)}/` }]),
+  ...(ctx.data?.regions ?? []).map((r) => [r.question.slug, { text: r.question.text, path: `r/${seg(r.slug)}/` }]),
+]);
+
+/** 보증인원을 가장 자주 말한 AI도 덜 와도 낸다고는 드물게 알려 줬다는 한 문장. */
+function topModelWords(ctx) {
+  const [id, t] = [...ctx.recent.models].sort((a, b) => b[1].flags.guarantee - a[1].flags.guarantee)[0] ?? [];
+  if (!t?.flags.guarantee) return '';
+  return `‘보증인원’을 가장 많이 말한 AI는 ${esc(ctx.modelName(id))}입니다. 답 ${num(t.answers)}편 중 ${num(t.flags.guarantee)}편에서 말했지만, 덜 와도 낸다고 알려 준 답은 ${t.flags.pay ? `${num(t.flags.pay)}편입니다` : '없습니다'}.`;
+}
+
 /** 하객이 덜 와도 낸다고 알려 준 답을 최근 주부터 모읍니다. 이 문장은 홈에 그대로 보여 줍니다. */
 function payAnswers(ctx) {
-  const where = new Map([
-    ...(ctx.data?.questions ?? []).map((q) => [q.slug, { text: q.text, path: `q/${seg(q.slug)}/` }]),
-    ...(ctx.data?.regions ?? []).map((r) => [r.question.slug, { text: r.question.text, path: `r/${seg(r.slug)}/` }]),
-  ]);
+  const where = askedWhere(ctx);
   return (ctx.recent?.told ?? []).filter((a) => where.has(a.slug)).map((a) => ({ ...a, ...where.get(a.slug), model: ctx.modelName(a.model_id) }));
 }
 
@@ -128,22 +139,11 @@ ${many ? weeksPicture(ctx.recent) : answersPicture(t)}
 <ul class="rows said">${told.slice(0, 3).map(row).join('')}</ul>${told.length > 3 ? `<details class="more"><summary>나머지 ${num(told.length - 3)}편 더 보기</summary><ul class="rows said">${told.slice(3).map(row).join('')}</ul></details>` : ''}` : ''}
 ${sourceLine(from, [{ href: links.category(ctx.leaf), text: 'GenRank.com 웨딩홀 분류 보기' }, { href: href(ctx, `c/${seg(ctx.leaf)}/`), text: '질문마다 나온 답 보기' }], weeks.length)}
 ${dataNotice(ctx)}</div>
+<div class="by-ai"><h3>AI마다 센 결과</h3>
+<p class="prose">${topModelWords(ctx)}</p>
+${byModelTable(ctx)}</div>
 ${againBlock(state, '', { fold: true })}
 </div></section>`;
-}
-
-/** AI끼리 같은 예식장에 다른 숫자를 말한 곳이 몇 곳인지. */
-function clashes(ctx) {
-  const compared = ctx.saidHalls.filter((h) => differs(h.said) !== null);
-  const clash = compared.filter((h) => differs(h.said));
-  if (!clash.length) return null;
-  return { compared: compared.length, clash: clash.length };
-}
-
-/** AI끼리도 숫자가 갈린 곳이 몇 곳인지 알리는 한 문장. */
-function clashNote(ctx) {
-  const c = clashes(ctx);
-  return c ? ` 두 AI 이상이 같은 예식장의 숫자를 말한 ${num(c.compared)}곳 가운데 ${num(c.clash)}곳은 숫자가 서로 달랐습니다.` : '';
 }
 
 function regionsBySido(ctx) {
@@ -197,7 +197,8 @@ function callSection(ctx) {
 <p class="prose">${regions.length ? '지역을 고르면 AI가 그 지역 웨딩홀을 묻는 질문에 이름을 댄 곳이 나옵니다. ' : '알아보는 홀 이름을 적어 넣으세요. '}전화해서 들은 보증인원과 식대를 적으면, 위에 넣은 하객 수로 홀마다 빈 의자값을 계산합니다.${regions.length ? ' AI가 숫자를 말한 곳은 그 숫자로 먼저 계산해 둡니다.' : ''} 적은 숫자는 이 기기에만 남습니다.</p>
 ${regions.length ? `<div class="field field-select"><label for="region-pick">지역</label><select id="region-pick" data-region-pick><option value="">지역을 고르세요</option>${options}</select></div>
 ${quick.length ? `<div class="quick"><p class="hint">AI가 숫자를 많이 말한 지역</p>${quick.map((r) => `<button type="button" class="chip" data-region="${esc(r.slug)}">${esc(placeName(r))}</button>`).join('')}</div>` : ''}
-<div class="region-out" data-region-out aria-live="polite"><p class="empty">아직 고른 지역이 없습니다. 고르면 AI가 이름을 댄 곳이 여기에 나옵니다.</p></div>` : dataNotice(ctx)}
+<div class="region-out" data-region-out aria-live="polite"><p class="empty">아직 고른 지역이 없습니다. 고르면 AI가 이름을 댄 곳이 여기에 나옵니다.</p></div>
+${loadingWords}` : dataNotice(ctx)}
 ${myHalls}
 </section>`;
 }
@@ -209,15 +210,17 @@ function homePage(ctx) {
   const t = ctx.recent?.total.answers ? ctx.recent.total : null;
   const description = `하객 ${r.attending}명이 올 때 ${state.guarantee}명으로 계약하면 빈 의자 ${r.emptySeats}개, ${won(r.emptyCost)}. ${ctx.widest ? `${moreWords(state, ctx.groups[ctx.widest.key])}. ` : ''}그 의자를 카메라로 우리 집에 놓아 보세요. ${t ? `웨딩홀을 물은 AI 답 ${num(t.answers)}편 가운데 덜 와도 낸다고 알려 준 답은 ${num(t.flags.pay)}편입니다.` : '서명하기 전에 예식장에 물어볼 세 가지도 있습니다.'}`;
   const body = `<section class="hero wrap">
-<h1>하객이 덜 오면<br>빈 의자 값도 냅니다</h1>
-<p class="lead">적게 와도 계약서의 <span class="nb">‘보증인원’만큼</span> 식대를 냅니다.${t ? ` 웨딩홀을 물은 AI 답 ${num(t.answers)}편 중 이 말을 해 준 답은 ${t.flags.pay ? `<a href="#fact-h">${num(t.flags.pay)}편</a>입니다.` : '없습니다.'}` : ' 서명하기 전에 빈 의자가 몇 개인지, 얼마인지 세어 보세요.'}</p>
-${t ? sourceLine(ctx.recent.from, [{ href: links.category(ctx.leaf), text: '원문 보기' }], ctx.recent.weeks.length) : ''}
+<h1 data-out="h1">하객이 덜 오면<br>빈 의자 값도 냅니다</h1>
+<p class="lead" data-out="lead">적게 와도 계약서의 <span class="nb">‘보증인원’만큼</span> 식대를 냅니다.${t ? ` AI 답 ${num(t.answers)}편 중 이 말을 해 준 답은 ${t.flags.pay ? `<a href="#fact-h">${num(t.flags.pay)}편</a>입니다.` : '없습니다.'}` : ' 서명하기 전에 빈 의자가 몇 개인지, 얼마인지 세어 보세요.'}</p>
+${t ? shortSource(ctx) : ''}
 <ul class="back" data-back role="status" hidden></ul>
 </section>
 <section class="wrap">${calculator(ctx, { state, basis, group: 'national', pageKey: 'home', lead: '내 숫자로 바꿔 보세요.', more: moreLine(ctx, state) })}</section>
-${ctx.data ? gapSection(ctx, state, { note: clashNote(ctx) }) : ''}
+${inviteBlock(ctx, state)}
+${ctx.data ? gapSection(ctx, state) : ''}
 ${livingBlock(state)}
 ${factSection(ctx, state)}
+${clashSection(ctx, (slug) => askedWhere(ctx).get(slug)?.text ?? '웨딩홀 추천')}
 ${callSection(ctx)}
 <div class="wrap">${asksBlock(ctx)}</div>
 ${ctx.data?.regions?.length ? `<section class="wrap regions" aria-labelledby="regions-h">
@@ -264,7 +267,7 @@ ${dataNotice(ctx)}
 </section>
 <section class="wrap regions"><p class="prose">${countsNote(ctx)}</p>
 ${regionLinks(ctx, { counts: true })}
-${ctx.recent ? sourceLine(ctx.recent.from, [{ href: links.category(ctx.leaf), text: 'GenRank.com에서 지역별 답 보기' }], ctx.recent.weeks.length) : ''}</section>`;
+${ctx.recent ? sourceLine(ctx.recent.from, [{ href: links.category(ctx.leaf), text: 'GenRank.com 웨딩홀 분류에서 지역별 답 보기' }], ctx.recent.weeks.length) : ''}</section>`;
   return {
     path: 'r/',
     html: shell(ctx, { title, description, path: 'r/', ogImage: 'og/regions.png', body, current: 'regions', jsonld: crumbsLd(ctx, trail) }),
@@ -374,7 +377,7 @@ function hallPage(ctx, hall) {
   const trail = region
     ? [{ text: '지역별', path: 'r/' }, { text: region.name, path: `r/${seg(region.slug)}/` }, { text: hall.name, path: `hall/${seg(hall.slug)}/` }]
     : [{ text: 'AI가 받은 질문', path: `c/${seg(ctx.leaf)}/` }, { text: hall.name, path: `hall/${seg(hall.slug)}/` }];
-  const src = sourceLine(first.week_start, [{ href: links.entity(hall.slug), text: `GenRank.com에서 ${hall.name} 보기` }]);
+  const src = sourceLine(first.week_start, [{ href: links.entity(hall.slug), text: `GenRank.com ${hall.name} 페이지` }]);
   const quotes = (hall.said ?? []).filter((x) => x.quote).slice(0, 6);
   const others = named.filter((a) => a.flags.guarantee && a.snippets.guarantee).slice(0, 3);
   const row = { slug: hall.slug, name: hall.name, mentions: hall.mentions, models: Math.max(...hall.appearances.map((a) => a.models)), said: hall.said };
@@ -396,13 +399,14 @@ ${myHalls}
 <section class="wrap">${calculator(ctx, { state, group, basis: null, pageKey: `hall:${hall.slug}`, lead: esc(from), hint, from: counted })}</section>
 <section class="wrap" aria-labelledby="where-h">
 <h2 id="where-h">AI가 한 말</h2>
-${quotes.length ? `<ul class="rows said">${quotes.map((x) => `<li class="yes"><b>${esc(ctx.modelName(x.model_id))}</b><span>${esc(figureWords(x))}</span><q>${esc(x.quote)}</q><a class="ext" href="${links.question(x.question)}" rel="noopener">GenRank.com에서 답 원문 보기</a></li>`).join('')}</ul>` : ''}
+${clashLine(ctx, hall.slug)}
+${quotes.length ? `<ul class="rows said">${quotes.map((x) => `<li class="yes"><b>${esc(ctx.modelName(x.model_id))}</b><span>${esc(figureWords(x))}</span><q>${esc(x.quote)}</q><a class="ext" href="${links.question(x.question)}" rel="noopener">GenRank.com 질문 페이지에서 원문 보기</a></li>`).join('')}</ul>` : ''}
 ${!quotes.length && others.length ? `<p class="prose">이 이름이 나온 답에서 보증인원을 말한 문장입니다. 이 홀 이야기가 아닐 수 있습니다.</p><ul class="rows said">${others.map((a) => `<li class="yes"><b>${esc(a.model_name)}</b><q>${esc(a.snippets.guarantee)}</q></li>`).join('')}</ul>` : ''}
 <h3>이 이름이 나온 질문</h3>
 <ul class="rows where">${hall.appearances.map((a) => {
     const path = a.region ? `r/${seg(a.region.slug)}/` : `q/${seg(a.question)}/`;
     const who = a.named_by.map(ctx.modelName).join(', ');
-    return `<li><a href="${href(ctx, path)}">“${esc(a.text)}”</a><span>4주 동안 ${num(a.mentions)}번${who ? `, ${esc(who)}` : ''}</span><a class="ext" href="${links.question(a.question)}" rel="noopener">GenRank.com에서 답 원문 보기</a></li>`;
+    return `<li><a href="${href(ctx, path)}">“${esc(a.text)}”</a><span>4주 동안 ${num(a.mentions)}번${who ? `, ${esc(who)}` : ''}</span><a class="ext" href="${links.question(a.question)}" rel="noopener">GenRank.com 질문 페이지에서 원문 보기</a></li>`;
   }).join('')}</ul>
 </section>
 <div class="wrap">${asksBlock(ctx)}</div>`;
@@ -476,7 +480,7 @@ ${d ? `<section class="wrap" aria-labelledby="ai-h">
 <h2 id="ai-h">AI마다 얼마나 말했나</h2>
 <p class="prose">${ctx.recent.weeks.length > 1 ? `최근 ${ctx.recent.weeks.length}주 동안 ` : '이번 주에 '}전국 질문과 지역 질문에 나온 답을 AI별로 나눠 셌습니다. 새 측정 주가 나오면 달라집니다.</p>
 ${byModelTable(ctx)}
-${sourceLine(ctx.recent.from, [{ href: links.category(ctx.leaf), text: 'GenRank.com에서 AI별 답 보기' }], ctx.recent.weeks.length)}
+${sourceLine(ctx.recent.from, [{ href: links.category(ctx.leaf), text: 'GenRank.com 웨딩홀 분류에서 AI별 답 보기' }], ctx.recent.weeks.length)}
 </section>` : ''}
 <section class="wrap" aria-labelledby="qs-h">
 <h2 id="qs-h">전국 질문</h2>
@@ -484,7 +488,7 @@ ${qs.length ? `<ul class="rows q-list">${qs.map((q) => {
     const a = q.answers.filter((x) => x.status === 'ok');
     const k = a.filter((x) => x.flags.guarantee).length;
     const p = a.filter((x) => x.flags.pay).length;
-    return `<li><a href="${href(ctx, `q/${seg(q.slug)}/`)}">${esc(q.text)}</a><span>${toldWords(a.length, k, p)}</span><a class="ext" href="${links.question(q.slug)}" rel="noopener">GenRank.com에서 보기</a></li>`;
+    return `<li><a href="${href(ctx, `q/${seg(q.slug)}/`)}">${esc(q.text)}</a><span>${toldWords(a.length, k, p)}</span><a class="ext" href="${links.question(q.slug)}" rel="noopener">GenRank.com 질문 페이지</a></li>`;
   }).join('')}</ul>` : '<p class="empty">질문 자료를 아직 받지 못했습니다.</p>'}
 ${d?.skipped_questions?.length ? `<p class="hint">같은 분류의 다른 질문 ${d.skipped_questions.length}개(${d.skipped_questions.map((s) => `“${esc(s)}”`).join(', ')})는 예식장 계약을 묻는 질문이 아니어서 세지 않았습니다.</p>` : ''}
 </section>
@@ -547,9 +551,10 @@ function aboutPage(ctx) {
 <h3>예식장마다 말한 숫자</h3>
 <p>답이 예식장 이름 아래에 나눠 적은 덩어리나, 이름이 하나만 나온 문장에서 보증인원과 1인 식대를 읽습니다. 한 문장에 이름이 둘 이상이면 누구의 숫자인지 알 수 없어 버립니다. “100~400만 원”처럼 총액으로 보이는 금액도 버립니다.</p>
 <p>AI마다 숫자가 다르면 가장 낮은 숫자로 계산합니다. 보증인원이 두 배 넘게 벌어지면 계산하지 않고 두 숫자를 그대로 보여 줍니다. 전화해서 들은 숫자를 적으면 그 숫자가 AI의 숫자를 대신합니다.</p>
+<p>같은 주, 같은 질문에 답한 AI끼리 한 예식장의 1인 식대를 견줍니다. “7만 원대”는 79,999원까지로 보고, 두 AI가 말한 범위가 겹치면 같은 값으로 칩니다. 겹치지 않을 때만 다르다고 세고, 차이는 싼 쪽의 가장 큰 값에서 비싼 쪽의 가장 작은 값까지 잽니다.</p>
 <p>AI가 이름을 댄 곳 목록에서는 동네 이름, 역 이름, ‘호텔’ 같은 일반 명사를 규칙으로 걸러 냅니다. 걸러 내지 못한 이름이나 잘못 걸러 낸 이름이 있을 수 있습니다.</p>
 ${d ? `<p>지금 보는 자료는 ${dateWords(d.week_start)}부터 한 주 동안 측정한 답입니다. 전국 질문 ${num(d.questions.length)}개와 지역 질문 ${num(d.regions.length)}개, 답 ${num(d.tally.all.answers)}편입니다. ${ctx.recent.weeks.length > 1 ? `홈의 집계와 AI별 표는 ${dateWords(ctx.recent.from)} 주부터 ${ctx.recent.weeks.length}주의 답 ${num(ctx.recent.total.answers)}편을 더했습니다. ` : ''}자료 옆마다 측정 주를 적어 둡니다.</p>` : '<p>아직 측정 자료를 받지 못했습니다.</p>'}
-<p class="src"><strong>출처: GenRank.com</strong> <a href="${links.category(ctx.leaf)}" rel="noopener">웨딩홀 분류</a> <a href="https://www.genrank.com/methodology" rel="noopener">측정 방법</a></p>
+<p class="src"><strong>출처: GenRank.com</strong> <a href="${links.category(ctx.leaf)}" rel="noopener">GenRank.com 웨딩홀 분류</a> <a href="https://www.genrank.com/methodology" rel="noopener">측정 방법</a></p>
 
 <h3>계산기의 처음 숫자</h3>
 <p>계산기는 AI가 답에 적은 보증인원과 식대로 시작합니다. 예식장마다 숫자 하나(AI마다 다르면 가장 낮은 숫자)를 뽑아 지역 묶음별로 모으고, 작은 것부터 늘어놓아 가운데 값을 씁니다. 보증인원이 두 배 넘게 갈린 예식장은 보증인원에서 뺍니다. 숫자를 말한 예식장이 ${ENOUGH}곳보다 적은 묶음은 한국소비자원이 조사한 중간값으로 시작합니다. 계산기에서 두 가지를 바꿔 볼 수 있습니다.</p>
@@ -577,6 +582,9 @@ ${[g.national, g.seoul, g.gyeongin, g.metro, g.other].map(row).join('\n')}
 <h2>우리 집에 놓아 보기</h2>
 <p>빈 의자를 실제 크기(높이 1.05m, 너비 47cm)로 셈해, 서 있는 자리에서 1.9m 앞부터 5.3m까지 둘러싸고 놓습니다. 휴대폰의 기울기 센서로 보는 쪽을 따라갑니다. 방의 크기나 가구를 재지는 않으므로 벽이나 가구와 겹쳐 놓이기도 합니다.</p>
 <p>카메라 화면은 이 기기 안에서만 쓰고 저장하거나 보내지 않습니다. ‘사진으로 남기기’를 눌렀을 때만 사진 한 장을 만듭니다. 카메라가 없거나 허락하지 않으면 그림으로 그린 방에 놓습니다.</p>
+
+<h2>빈 의자에 초대하기</h2>
+<p>초대장 주소에는 신랑 쪽 손님인지 신부 쪽 손님인지와, 달력에 넣어 둔 예식 날짜만 담깁니다. 보증인원, 식대, 예식장 이름은 담지 않습니다. 받은 사람이 답장하면 앉을 사람 수와 답장마다 다른 표시가 주소에 담겨 돌아옵니다. 그 주소를 계산하던 브라우저에서 열면 하객 수에 더하고, 같은 답장을 두 번 열어도 한 번만 셉니다.</p>
 
 <h2>내 숫자는 어디에 남나요</h2>
 <p>넣은 하객 수, 들은 보증인원과 식대, 표시한 질문은 이 기기의 브라우저에만 저장됩니다. 서버로 보내지 않습니다. ‘보내기’를 누르거나 부모님께 하객 수를 여쭤볼 때는 숫자가 주소에 담겨, 받는 사람이 같은 계산을 볼 수 있습니다.</p>
@@ -616,6 +624,32 @@ function askPage(ctx) {
     path: 'ask/',
     html: shell(ctx, { title, description, path: 'ask/', ogImage: 'og/ask.png', body, jsonld: crumbsLd(ctx, trail) }),
     og: { file: 'og/ask.png', title: '하객이 몇 분이나\n오실까요', line: '숫자만 눌러 답장해 주세요', state },
+  };
+}
+
+/** 초대받은 사람이 앉을지 답하는 화면. 어느 쪽 손님인지와 예식 날짜만 주소에 담겨 옵니다. */
+function seatPage(ctx) {
+  const title = '자리를 하나 맡아 두었어요: 결혼식 초대장';
+  const description = '올 수 있으면 ‘앉을게요’를 눌러 주세요. 단추 하나로 답장이 갑니다. 이름과 연락처는 묻지 않고, 앉을 사람 수는 답장 주소에만 담깁니다.';
+  const trail = [{ text: '결혼식 초대장', path: 'seat/' }];
+  const body = `<section class="hero wrap seat" data-seat>
+<p class="notice" data-out="seat-try" role="note" hidden>받는 사람에게는 이렇게 보입니다. ‘앉을게요’를 누르면 그 답장을 열었을 때의 화면으로 넘어갑니다.</p>
+<h1 data-out="seat-h">자리를 하나 맡아 두었어요</h1>
+<p class="lead"><span data-out="seat-when" hidden></span> 식사도 준비되어 있으니 편하게 와서 앉아 주세요.</p>
+<div class="seat-pic" data-out="seat-pic">${seatPicture({ n: 1 })}</div>
+<fieldset class="seat-n"><legend>몇 분이 오시나요</legend>
+<div class="seg">${[1, 2, 3, 4].map((n) => `<label><input type="radio" name="n" value="${n}"${n === 1 ? ' checked' : ''}><span>${n}명</span></label>`).join('')}</div>
+</fieldset>
+<div class="seat-acts"><button type="button" class="btn" data-act="sit">앉을게요</button><button type="button" class="btn btn-line" data-act="decline">이번엔 어려워요</button></div>
+<p class="status" data-out="seat-status" role="status" aria-live="polite"></p>
+<noscript><p class="notice">답장을 보내려면 자바스크립트를 켜 주세요. 초대한 분께 직접 답해 주셔도 됩니다.</p></noscript>
+<p class="hint">누르면 답장을 카카오톡이나 문자로 보낼 수 있습니다. 이름과 연락처는 묻지 않고, 서버에 남는 것도 없습니다.</p>
+<p class="seat-room"><button type="button" class="chip" data-seat-room><span data-label>이 의자를 내 방에 놓아 보기</span></button></p>
+</section>`;
+  return {
+    path: 'seat/',
+    html: shell(ctx, { title, description, path: 'seat/', ogImage: 'og/seat.png', body, jsonld: crumbsLd(ctx, trail), guest: true }),
+    og: { file: 'og/seat.png', title: '자리를 하나\n맡아 두었어요', line: '올 수 있으면 눌러서 알려 주세요', picture: 'seat' },
   };
 }
 
@@ -693,7 +727,7 @@ export function pickHalls(dataset, index, limits) {
 }
 
 export function buildPages(ctx) {
-  const pages = [homePage(ctx), regionsIndexPage(ctx), categoryPage(ctx), aboutPage(ctx), askPage(ctx), notFoundPage(ctx)];
+  const pages = [homePage(ctx), regionsIndexPage(ctx), categoryPage(ctx), aboutPage(ctx), askPage(ctx), seatPage(ctx), notFoundPage(ctx)];
   for (const r of ctx.data?.regions ?? []) pages.push(regionPage(ctx, r));
   for (const q of ctx.data?.questions ?? []) pages.push(questionPage(ctx, q));
   for (const h of ctx.halls) pages.push(hallPage(ctx, h));

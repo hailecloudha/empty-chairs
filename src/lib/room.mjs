@@ -181,6 +181,16 @@ const pathOf = (shapes) => shapes.map((pts) => `M${pts.map(([x, y]) => `${r1(x)}
 
 const ROOM = Object.freeze({ wall: '#FBE3E8', side: '#F6D3DB', ceiling: '#FFF7F8', floor: '#CBE0D6', rug: '#E4F0EA', trim: '#FFFFFF', dark: '#45262E', wood: '#E0A9B5', sky: '#FFFFFF', leaf: PALETTE.groom });
 
+// 벽에 건 그림: 신랑 쪽과 신부 쪽 색의 반지 두 개. 숫자는 미터이고, at은 그림 가운데에서 옆으로 떨어진 거리입니다.
+const RINGS = Object.freeze([{ at: -0.095, color: PALETTE.groom }, { at: 0.095, color: PALETTE.bride }]);
+const RING = Object.freeze({ outer: 0.17, inner: 0.125 });
+
+/** 가운데가 빈 고리 하나를 이어진 점으로. 바깥을 한 바퀴 돌고, 안쪽을 거꾸로 돌아옵니다. */
+function band([x, y, z]) {
+  const [outer, inner] = [RING.outer, RING.inner].map((r) => ring(32, (t) => [x + Math.cos(t) * r, y + Math.sin(t) * r, z]));
+  return [...outer, outer[0], inner[0], ...inner.reverse()];
+}
+
 /** 거실 그림의 카메라. 문간에 서서 살짝 내려다봅니다. */
 export function livingCamera(W) {
   return { ...facing(0, -0.24), eye: 1.7, focal: W * 0.64, cx: W / 2, cy: W * 0.295 };
@@ -204,9 +214,13 @@ function livingWalls(cam, W, H) {
     // 창문
     fill(flat(-1.75, 0.95, -0.55, 2.05), ROOM.trim, line),
     fill(flat(-1.68, 1.02, -1.18, 1.98) + flat(-1.12, 1.02, -0.62, 1.98), '#DDEEE7'),
-    // 액자: 원탁 하나와 빈자리
+    // 액자
     fill(flat(0.05, 1.3, 0.75, 1.95), ROOM.trim, line),
-    `<circle cx="${r1(project([0.4, 1.62, far], cam)[0])}" cy="${r1(project([0.4, 1.62, far], cam)[1])}" r="${r1((cam.focal / (front + depth)) * 0.17)}" fill="${PALETTE.bride}"/>`,
+    ...RINGS.map(({ at, color }) => {
+      const [x, y] = project([0.4 + at, 1.62, far], cam);
+      const size = cam.focal / (front + depth);
+      return `<circle cx="${r1(x)}" cy="${r1(y)}" r="${r1((size * (RING.outer + RING.inner)) / 2)}" fill="none" stroke="${color}" stroke-width="${r1(size * (RING.outer - RING.inner))}"/>`;
+    }),
     // 낮은 장과 화분
     fill(flat(-0.6, 0, 1.15, 0.42, far + 0.35), ROOM.wood, line),
     fill(flat(0.27, 0.04, 0.29, 0.38, far + 0.35), ROOM.dark),
@@ -244,6 +258,37 @@ export function livingSvg(n, { W = 360, H = 222 } = {}) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${livingWords(n).alt}">${livingWalls(cam, W, H)}<g fill="none" stroke="${PALETTE.emptyStroke}" stroke-linejoin="round">${chairs}</g></svg>`;
 }
 
+/**
+ * 초대장에 그리는 의자. 등받이에 걸린 종이에 빈 의자면 '비어 있어요', 앉기로 했으면 '내 자리'라고 적혀 있습니다.
+ * @param {{n?: number, taken?: boolean, side?: 'g'|'b', W?: number, H?: number}} opts n은 의자 수(1~4), side는 어느 쪽 손님인지
+ */
+export function seatPicture({ n = 1, taken = false, side = 'b', W = 360, H = 270 } = {}) {
+  const span = (n - 1) * LIVING.dx + 0.6;
+  const focal = Math.min(W * 2.4, H * 1.95);
+  // 의자가 여럿이면 뒤로 물러나 모두 담습니다.
+  const away = Math.max(2.75, (focal * span) / (W * 0.92));
+  const cam = { ...facing(0, -0.16), eye: 1.12, focal, cx: W / 2, cy: H * 0.42 };
+  const far = -(away + 1.5);
+  const [, floorY] = project([0, 0, far], cam);
+  const [, trimY] = project([0, 0.1, far], cam);
+  const rug = ring(48, (t) => project([Math.cos(t) * (span / 2 + 0.36), 0, -away + Math.sin(t) * 0.42], cam));
+  const size = cam.focal / away;
+  // 의자가 여럿이면 작게 그려지므로 짧은 말을 크게 적습니다.
+  const many = n > 1;
+  const words = taken ? (many ? '우리 자리' : '내 자리') : many ? '빈 자리' : '비어 있어요';
+  const font = taken ? 0.084 : many ? 0.105 : 0.066;
+  const chairs = Array.from({ length: n }, (_, i) => {
+    const spot = { x: (i - (n - 1) / 2) * LIVING.dx, z: -away, turn: 0 };
+    const [x, y] = project([spot.x, 0.8, -away - 0.2], cam);
+    const [w, h] = [size * (many ? 0.42 : 0.36), size * 0.15];
+    const seat = chairSvg(spot, cam);
+    const paper = `<g stroke="${PALETTE.emptyStroke}" stroke-width="${r1(size * 0.008)}"><rect x="${r1(x - w / 2)}" y="${r1(y - h / 2)}" width="${r1(w)}" height="${r1(h)}" rx="${r1(size * 0.03)}" fill="#FFFFFF"/><text x="${r1(x)}" y="${r1(y + size * font * 0.36)}" text-anchor="middle" font-family="Jua" font-size="${r1(size * font)}" fill="${PALETTE.emptyStroke}" stroke="none">${words}</text></g>`;
+    return `<g class="rc" stroke-width="${r1(size * 0.014)}">${taken ? seat.replaceAll(INKS.pad.fill, side === 'g' ? PALETTE.groom : PALETTE.bride) : seat}${paper}</g>`;
+  }).join('');
+  const alt = taken ? `방석에 색이 들어간 의자 ${n}개. ‘${words}’라고 적혀 있습니다.` : `빈 의자 ${n}개. ‘${words}’라고 적힌 종이가 걸려 있습니다.`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${alt}"><rect width="${W}" height="${H}" fill="${ROOM.wall}"/><rect y="${r1(trimY)}" width="${W}" height="${r1(floorY - trimY)}" fill="${ROOM.trim}"/><rect y="${r1(floorY)}" width="${W}" height="${r1(H - floorY)}" fill="${ROOM.floor}"/><path d="${pathOf([rug])}" fill="${ROOM.rug}"/><g fill="none" stroke="${PALETTE.emptyStroke}" stroke-linejoin="round">${chairs}</g></svg>`;
+}
+
 /** 거실 그림 아래에 적을 말. */
 export function livingWords(n) {
   const size = `가로 ${LIVING.width}m, 세로 ${LIVING.depth}m 거실`;
@@ -268,7 +313,7 @@ export function drawnRoom(half) {
     { fill: '#DDEEE7', at: back(-1.42, 1.03, -0.74, 2.02) },
     { fill: '#DDEEE7', at: back(-0.66, 1.03, 0.02, 2.02) },
     { fill: ROOM.trim, line: ROOM.dark, at: back(0.75, 1.3, 1.5, 2) },
-    { fill: PALETTE.bride, at: ring(20, (t) => [1.125 + Math.cos(t) * 0.17, 1.65 + Math.sin(t) * 0.17, -h + 0.02]) },
+    ...RINGS.map(({ at, color }) => ({ fill: color, at: band([1.125 + at, 1.65, -h + 0.02]) })),
     { fill: ROOM.wood, line: ROOM.dark, at: wall(0, 2.05, [h - 0.01, 0.4], [h - 0.01, 1.35]) },
     { fill: ROOM.wood, line: ROOM.dark, at: wall(0, 0.5, [-h + 0.02, 1.2], [-h + 0.02, -0.8]) },
   ];

@@ -1,7 +1,7 @@
 {
   "name": "empty-chairs",
   "version": "0.1.0",
-  "description": "빈 의자값: 하객이 덜 오면 웨딩홀에 내는 돈을 세고, 그 빈 의자를 우리 집에 놓아 봅니다.",
+  "description": "빈 의자값: 하객이 덜 오면 웨딩홀에 내는 돈을 세고, 그 빈 의자를 우리 집에 놓아 보고, 사람을 초대해 채웁니다.",
   "type": "module",
   "private": true,
   "license": "MIT",

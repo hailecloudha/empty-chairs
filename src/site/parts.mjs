@@ -2,12 +2,14 @@
 
 import { countedWords, gapWords, startWords } from '../lib/basis.mjs';
 import { emptyChairs, won } from '../lib/calc.mjs';
+import { chairStrip } from '../lib/chairs.mjs';
 import { fitDots, gapFigures, gapNote, moreWords } from '../lib/gap.mjs';
 import { seatPlan, seatSvg, PALETTE } from '../lib/seatmap.mjs';
-import { resultWords, ASKS, ASK_KIDS, askAgain, moneyEm } from '../lib/words.mjs';
+import { resultWords, ASKS, ASK_KIDS, askAgain, moneyEm, satWords } from '../lib/words.mjs';
 import { FLAG_LABELS, QUOTE_ORDER } from '../lib/mentions.mjs';
-import { livingSvg, livingWords } from '../lib/room.mjs';
-import { figureWords, fitWords, hallWords, mergeSaid } from '../lib/said.mjs';
+import { livingSvg, livingWords, seatPicture } from '../lib/room.mjs';
+import { figureWords, fitWords, hallWords, mergeSaid, priceTop, priceWords } from '../lib/said.mjs';
+import { inviteWords } from '../lib/seat.mjs';
 
 export const GENRANK = 'https://www.genrank.com';
 
@@ -62,10 +64,13 @@ export function footer(ctx) {
 </div></footer>`;
 }
 
+/** 초대받은 사람이 보는 화면의 꼬리말. 계산이나 가격 이야기는 두지 않습니다. */
+const guestFooter = (ctx) => `<footer class="foot"><div class="wrap"><p>결혼을 준비하고 있다면 <a href="${href(ctx)}#invite">나도 이런 초대장 보내기</a></p></div></footer>`;
+
 /**
- * 문서 틀. 페이지마다 제목·설명·공유 그림 주소를 따로 받습니다.
+ * 문서 틀. 페이지마다 제목·설명·공유 그림 주소를 따로 받습니다. guest는 초대받은 사람이 보는 화면입니다.
  */
-export function shell(ctx, { title, description, path = '', ogImage, body, current = '', jsonld = null, noindex = false }) {
+export function shell(ctx, { title, description, path = '', ogImage, body, current = '', jsonld = null, noindex = false, guest = false }) {
   const canonical = absUrl(ctx, path);
   const og = absUrl(ctx, ogImage ?? 'og/home.png');
   const a = ctx.assets;
@@ -92,17 +97,17 @@ ${noindex || ctx.demo ? '<meta name="robots" content="noindex">\n' : ''}<link re
 <link rel="preload" href="${href(ctx, a.fontDisplay)}" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="${href(ctx, a.fontBody)}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${href(ctx, a.css)}">
-<noscript><style>[data-show],[data-room],[data-gap-room],[data-gap-use]{visibility:hidden}</style></noscript>
+<noscript><style>[data-show],[data-room],[data-gap-room],[data-gap-use],[data-seat-room]{visibility:hidden}</style></noscript>
 <script type="module" src="${href(ctx, a.app)}"></script>
 ${jsonld ? `<script type="application/ld+json">${jsonForScript(jsonld)}</script>\n` : ''}</head>
 <body>
 <a class="skip" href="#main">본문으로 건너뛰기</a>
 ${ctx.demo ? '<p class="demo-banner" role="note">시험용 가짜 자료로 만든 미리보기입니다. 홀 이름과 AI 답 숫자는 실제가 아닙니다.</p>' : ''}
-${header(ctx, current)}
+${guest ? '' : header(ctx, current)}
 <main id="main">
 ${body}
 </main>
-${footer(ctx)}
+${guest ? guestFooter(ctx) : footer(ctx)}
 <script type="application/json" id="ec-config">${jsonForScript(clientConfig(ctx))}</script>
 </body>
 </html>
@@ -148,6 +153,13 @@ export function sourceLine(week, linkList = [], weeks = 1) {
   return `<p class="src">${parts.join(' ')}${as.length ? ` ${as.join(' ')}` : ''}</p>`;
 }
 
+/** 홈 첫머리에 두는 짧은 출처 줄. 측정 주를 모두 적은 줄은 아래 집계 옆에 있습니다. */
+export function shortSource(ctx) {
+  const { from, weeks } = ctx.recent;
+  const [, m, d] = from.split('-').map(Number);
+  return `<p class="src"><a href="${links.category(ctx.leaf)}" rel="noopener"><strong>출처: GenRank.com</strong> 웨딩홀 분류</a> <time class="nb" datetime="${esc(from)}">${weeks.length > 1 ? `최근 ${weeks.length}주` : `${m}월 ${d}일 주`}</time></p>`;
+}
+
 function field({ id, name, label, value, unit, step, hint = '' }) {
   return `<div class="field">
 <label for="${id}">${label}</label>
@@ -167,9 +179,9 @@ function roomButton(count, { data = 'data-room', text = '우리 집에 놓아 �
 
 /**
  * 계산 결과 판. 처음 HTML에 기본 예시가 들어가고, 브라우저에서 같은 자리를 고쳐 씁니다.
- * from은 무엇으로 센 값인지, more는 AI가 말한 보증인원이면 어떻게 되는지 알리는 한 줄(HTML)입니다.
+ * from은 무엇으로 센 값인지, more는 AI가 말한 보증인원이면 어떻게 되는지 알리는 한 줄(HTML), invite는 초대하는 곳의 주소입니다.
  */
-export function resultSheet(state, { from = '', more = '' } = {}) {
+export function resultSheet(state, { from = '', more = '', invite = '#invite' } = {}) {
   const r = emptyChairs(state);
   const w = resultWords(r);
   const plan = seatPlan(state);
@@ -178,9 +190,10 @@ export function resultSheet(state, { from = '', more = '' } = {}) {
 <div class="r-text" aria-live="polite" aria-atomic="true">
 <p class="r-head" data-out="headline">${esc(w.headline)}</p>
 <p class="r-money" data-out="money" style="--em:${moneyEm(w.money)}">${esc(w.money)}</p>
+<div class="r-chairs" data-out="chairs">${chairStrip(r.emptySeats)}</div>
 <p class="r-how" data-out="how">${esc(w.how)}</p>
 </div>
-<div class="r-acts">${roomButton(r.emptySeats)}<button type="button" class="btn btn-line" data-show>예식 날 미리 보기</button></div>
+<div class="r-acts">${roomButton(r.emptySeats)}<a class="btn btn-line" href="${esc(invite)}" data-invite-link${r.emptySeats ? '' : ' hidden'}>이 의자에 초대하기</a></div>
 <div class="hall">
 <div class="hall-labels" aria-hidden="true"><span>신랑 쪽</span><span>신부 쪽</span></div>
 <div class="seatmap" data-out="map">${seatSvg(plan)}</div>
@@ -190,6 +203,7 @@ export function resultSheet(state, { from = '', more = '' } = {}) {
 <li><i class="dot e"></i>빈 의자 <b data-out="le">${num(plan.counts.empty)}</b>개</li>
 </ul>
 <p class="unit-note" data-out="unit"${plan.unit > 1 ? '' : ' hidden'}>그림에서는 의자 하나가 ${plan.unit}명입니다.</p>
+<button type="button" class="chip" data-show>예식 날 미리 보기</button>
 </div>
 ${from}
 ${more}
@@ -215,7 +229,7 @@ export function calculator(ctx, { state, group = 'national', pageKey, lead = '',
     const label = key === 'gyeongin' ? '경기·인천' : key === 'metro' ? '부산·대구·대전·울산·전남광주' : key === 'other' ? '그 밖의 지역' : v.label;
     return `<option value="${key}"${key === group ? ' selected' : ''}>${label}</option>`;
   }).join('');
-  const source = ctx.data ? ` <a href="${links.category(ctx.leaf)}" rel="noopener">GenRank.com에서 AI 답 보기</a>` : '';
+  const source = ctx.data ? ` <a href="${links.category(ctx.leaf)}" rel="noopener">GenRank.com 웨딩홀 분류에서 AI 답 보기</a>` : '';
   const fromLine = `<p class="r-from"><span data-out="from" data-first="${esc(firstFrom)}">${esc(firstFrom)}</span>${source}</p>`;
   // AI가 말한 숫자가 모자란 묶음에서는 고를 것이 없어 단추를 두지 않습니다.
   const choose = basis === 'ai' ? `<div class="seg" role="radiogroup" aria-label="어디서 가져온 숫자로 셀지">
@@ -225,7 +239,7 @@ export function calculator(ctx, { state, group = 'national', pageKey, lead = '',
 ` : '';
   const c = ctx.press.cases;
   return `<div class="tool" data-tool>
-${resultSheet(state, { from: fromLine, more })}
+${resultSheet(state, { from: fromLine, more, invite: pageKey === 'home' ? '#invite' : `${href(ctx)}#invite` })}
 <form class="calc" id="calc" data-page="${esc(pageKey)}" data-group="${esc(group)}" data-basis="${basis ?? ''}" data-defaults='${esc(JSON.stringify(state))}' novalidate>
 ${lead ? `<p class="calc-lead">${lead}</p>` : ''}
 <fieldset>
@@ -290,6 +304,28 @@ ${roomButton(n)}
 <p class="hint">휴대폰으로 누르면 카메라가 비추는 방에 의자가 하나씩 놓이고, 휴대폰을 돌리면 둘러볼 수 있습니다. 카메라 화면은 휴대폰 밖으로 나가지 않습니다.</p>
 </div>
 <div class="living-pic" data-out="living">${livingSvg(n)}</div>
+</section>`;
+}
+
+/** 빈 의자에 사람을 초대하는 곳. 받은 사람이 ‘앉을게요’로 답장하면 그 의자가 찹니다(src/lib/seat.mjs). */
+export function inviteBlock(ctx, state) {
+  return `<section class="wrap invite" id="invite" aria-labelledby="invite-h" data-invite>
+<h2 id="invite-h">빈 의자에 사람을 초대하세요</h2>
+<div class="invite-pic">${seatPicture({ n: 1 })}</div>
+<div class="invite-text">
+<p class="prose">청첩장을 건네기 망설였던 사람에게 자리를 하나 맡아 두었다고 보내 보세요. <span data-out="invite-say">${esc(inviteWords(emptyChairs(state)))}</span></p>
+<ol class="steps">
+<li>초대장을 카카오톡이나 문자로 보냅니다. 보증인원과 식대는 적히지 않습니다.</li>
+<li>받은 사람이 ‘앉을게요’를 눌러 답장합니다.</li>
+<li>그 답장을 열면 의자가 차고 금액이 줄어듭니다.</li>
+</ol>
+<div class="actions">
+<button type="button" class="btn" data-act="invite" data-side="g">신랑 쪽 손님 초대하기</button>
+<button type="button" class="btn" data-act="invite" data-side="b">신부 쪽 손님 초대하기</button>
+</div>
+<p class="status" data-out="invite-status" role="status" aria-live="polite"></p>
+<p class="sat"><span data-out="sat">${satWords({})}</span> <a href="${esc(`${href(ctx, 'seat/')}?s=g&try=1`)}">받는 사람 화면 먼저 보기</a></p>
+</div>
 </section>`;
 }
 
@@ -398,6 +434,58 @@ export function weeksPicture({ weeks, total }) {
 </figure>`;
 }
 
+/** 두 AI가 말한 식대를 한 자 위에 놓은 그림. from과 to는 자의 양 끝(원)입니다. */
+function priceBar({ low, high }, [from, to]) {
+  const x = (won) => Math.round(((won - from) / (to - from)) * 304) + 8;
+  const [a, b] = [[Math.min(...low.price), priceTop(low)], [Math.min(...high.price), priceTop(high)]];
+  const dot = ([p, q], color) => `<path d="M${x(p)} 11H${x(q) + 0.1}" stroke="${color}" stroke-width="16"/>`;
+  return `<svg viewBox="0 0 320 22" aria-hidden="true"><g fill="none" stroke-linecap="round"><path d="M8 11H312" stroke="${PALETTE.tableStroke}" stroke-width="2" stroke-dasharray="0 7"/><path d="M${x(a[1])} 11H${x(b[0])}" stroke="${PALETTE.emptyStroke}" stroke-width="3"/>${dot(a, PALETTE.bride)}${dot(b, PALETTE.emptyStroke)}</g></svg>`;
+}
+
+/** heads명이 먹을 때 두 AI의 말이 적어도 얼마나 벌어지는지. "3만 원대"처럼 어림으로 말한 값은 그 끝에서부터 잽니다. */
+const leastGap = (r, heads) => won(Math.floor(r.gap / 1000) * 1000 * heads);
+const weekWords = (ymd) => ymd.split('-').slice(1).map(Number).join('월 ') + '일 주';
+
+/** 예식장 페이지에 적는 한 줄: 어느 주에 어느 AI가 얼마라고 했는지. 다르게 말한 적이 없으면 빈 글입니다. */
+export function clashLine(ctx, slug, heads = 200) {
+  const r = ctx.recent?.clash?.rows.find((x) => x.slug === slug);
+  if (!r) return '';
+  const said = [r.low, r.high].map((s) => `${esc(ctx.modelName(s.model_id))} ${esc(priceWords(s))}`).join(', ');
+  return `<p class="prose">${weekWords(r.week_start)}에는 같은 질문에 AI마다 다른 식대를 말했습니다. ${said}. ${num(heads)}명이면 적어도 ${leastGap(r, heads)} 차이입니다.</p>`;
+}
+
+/**
+ * 같은 질문에 답한 AI끼리 한 예식장의 1인 식대를 다르게 말한 곳. 크게 벌어진 곳부터 보여 줍니다.
+ * @param {(slug: string) => string} textOf 질문 이름을 받아 질문 글을 돌려주는 함수
+ */
+export function clashSection(ctx, textOf, { top = 4, heads = 200 } = {}) {
+  const { clash, weeks, from } = ctx.recent ?? {};
+  if (!clash?.count) return '';
+  const rows = clash.rows.slice(0, top);
+  const ends = rows.flatMap((r) => [...r.low.price, priceTop(r.high)]);
+  const ruler = [Math.floor(Math.min(...ends) / 10_000) * 10_000, Math.ceil(Math.max(...ends) / 10_000) * 10_000];
+  const side = (s, cls) => `<span class="${cls}"><b>${esc(priceWords(s))}</b> ${esc(ctx.modelName(s.model_id))}</span>`;
+  const item = (r) => {
+    const name = ctx.hallPages.has(r.slug) ? `<a class="hall-name" href="${href(ctx, `hall/${encodeURIComponent(r.slug)}/`)}">${esc(r.name)}</a>` : `<b class="hall-name">${esc(r.name)}</b>`;
+    return `<li>${name}<span class="cl-gap">${num(heads)}명이면 적어도 <strong>${leastGap(r, heads)}</strong> 차이</span>${priceBar(r, ruler)}<span class="cl-two">${side(r.low, 'cl-low')}${side(r.high, 'cl-high')}</span><span class="cl-src">${weekWords(r.week_start)} <a class="ext" href="${links.question(r.question)}" rel="noopener">GenRank.com 질문 ‘${esc(textOf(r.question))}’</a> <a class="ext" href="${links.entity(r.slug)}" rel="noopener">GenRank.com ${esc(r.name)} 페이지</a></span></li>`;
+  };
+  return `<section class="wrap clash" aria-labelledby="clash-h">
+<h2 id="clash-h">같은 예식장인데 AI마다 밥값이 다릅니다</h2>
+<p class="prose">${weeks.length > 1 ? `최근 ${weeks.length}주 동안` : '이번 주에'} 같은 질문에 답한 AI 둘 이상이 한 예식장의 1인 식대를 말한 일이 ${num(clash.compared)}번 있었고, 그중 ${num(clash.count)}번은 금액이 서로 맞지 않았습니다. 많이 벌어진 곳부터 ${num(rows.length)}곳입니다.</p>
+<ul class="rows clash-list">${rows.map(item).join('\n')}</ul>
+<p class="prose">AI 답에 적힌 말을 견준 것이고 확인된 값이 아닙니다. 홀이나 요일, 할인 조건이 달라서일 수도 있습니다. 그래서 <a href="#call">전화로 물어 적어 두는 표</a>를 만들었습니다.</p>
+${sourceLine(from, [{ href: links.category(ctx.leaf), text: 'GenRank.com 웨딩홀 분류 보기' }], weeks.length)}
+</section>`;
+}
+
+/** 지역 자료를 불러오는 동안과 받지 못했을 때 보여 줄 글. 브라우저가 이 글을 그대로 꺼내 씁니다(src/client/regions.js). */
+const retry = '<button type="button" class="btn btn-line" data-retry>다시 불러오기</button>';
+export const loadingWords = `<template data-say="loading"><p class="loading">이름이 나온 곳을 불러오는 중입니다.</p></template>
+<template data-say="slow"><p class="loading">평소보다 오래 걸립니다. 조금만 기다려 주세요.</p></template>
+<template data-say="timeout"><p class="error">15초 안에 받지 못했습니다. 연결을 확인하고 다시 시도해 주세요. ${retry}</p></template>
+<template data-say="failed"><p class="error">이 지역 자료를 불러오지 못했습니다. ${retry}</p></template>
+<template data-say="empty"><p class="empty">이 질문의 AI 답에는 웨딩홀 이름이 나오지 않았습니다. 알아보는 홀이 있다면 아래에 직접 적어 넣으세요.</p></template>`;
+
 /** 답 한 편이 무엇을 말했는지 한 문장으로. */
 export function saidSentence(answer) {
   if (answer.status !== 'ok') return { text: '이번 주에는 답이 없었습니다.', quote: '' };
@@ -445,7 +533,7 @@ export function hallRow(ctx, h, { linkPage = true, state = null } = {}) {
     ? `<a class="hall-name" href="${href(ctx, `hall/${seg(h.slug)}/`)}">${esc(h.name)}</a>`
     : `<span class="hall-name">${esc(h.name)}</span>`;
   const meta = h.mentions != null
-    ? `<span class="hall-meta">AI ${h.models}곳이 이름을 댐, 4주 동안 ${num(h.mentions)}번 <a href="${links.entity(h.slug)}" rel="noopener">GenRank.com에서 보기</a></span><a class="hall-tel" href="${esc(links.map(h.name))}" rel="noopener">네이버 지도에서 전화번호 찾기</a>`
+    ? `<span class="hall-meta">AI ${h.models}곳이 이름을 댐, 4주 동안 ${num(h.mentions)}번 <a href="${links.entity(h.slug)}" rel="noopener">GenRank.com 페이지</a></span><a class="hall-tel" href="${esc(links.map(h.name))}" rel="noopener">네이버 지도에서 전화번호 찾기</a>`
     : '';
   const said = h.said ?? [];
   const w = state ? hallWords(mergeSaid(said), null, state) : { tone: 'none' };
@@ -487,9 +575,8 @@ export function moreLine(ctx, state) {
 /**
  * 같은 하객을 조사한 보증인원과 AI가 말한 보증인원에 앉혀 견주기. 의자 하나가 한 명입니다.
  * 그 아래에는 AI가 숫자를 말한 예식장마다 의자 하나를 놓고 내 하객 수를 대 봅니다.
- * @param {{note?: string}} opts note는 AI끼리도 숫자가 갈린 곳이 몇 곳인지 알리는 글
  */
-export function gapSection(ctx, state, { note = '' } = {}) {
+export function gapSection(ctx, state) {
   const keys = Object.keys(ctx.groups).filter((key) => ctx.groups[key].ai);
   if (!keys.length) return '';
   const key = ctx.widest?.key ?? keys[0];
@@ -505,7 +592,7 @@ export function gapSection(ctx, state, { note = '' } = {}) {
 <p class="gap-say" data-out="gap-say" role="status">${esc(gapWords(state, numbers))}</p>
 <div class="gap-pics" data-out="gap">${gapFigures(state, numbers)}</div>
 <div class="actions">${roomButton(1, { data: 'data-gap-room', text: '두 경우를 우리 집에 놓아 보기' })}<button type="button" class="btn btn-line" data-gap-use>AI가 말한 숫자로 계산하기</button></div>
-<p class="prose"><span data-out="gap-note">${esc(gapNote(numbers, numbers.history))}</span> AI 답에 나온 숫자이고 확인된 값이 아닙니다. AI가 큰 예식장을 주로 말했을 수도, 틀렸을 수도 있습니다.${note} 조사한 값은 <a href="${esc(ctx.kca.source.page_url)}" rel="noopener">한국소비자원 참가격</a>의 중간값입니다(${ctx.kca.monthLabel} 조회).</p>
+<p class="prose"><span data-out="gap-note">${esc(gapNote(numbers, numbers.history))}</span> AI 답에 나온 숫자이고 확인된 값이 아닙니다. AI가 큰 예식장을 주로 말했을 수도, 틀렸을 수도 있습니다. 조사한 값은 <a href="${esc(ctx.kca.source.page_url)}" rel="noopener">한국소비자원 참가격</a>의 중간값입니다(${ctx.kca.monthLabel} 조회).</p>
 ${sourceLine(ctx.data.week_start, [{ href: links.category(ctx.leaf), text: 'GenRank.com 웨딩홀 분류 보기' }])}
 <h3 id="fit-h">AI가 숫자를 말한 예식장마다 내 하객을 대 보면</h3>
 <div class="fit" data-fit data-lists='${esc(JSON.stringify(lists))}'>

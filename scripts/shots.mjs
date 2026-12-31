@@ -12,6 +12,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { launch, sleep } from './lib/browser.mjs';
+import { qrSvg } from '../src/lib/qr.mjs';
 
 const args = process.argv.slice(2);
 const option = (name, fallback) => {
@@ -26,7 +27,8 @@ const part = option('part', '');
 
 async function main() {
   await mkdir(outDir, { recursive: true });
-  const browser = await launch();
+  // 진짜 카메라 대신 브라우저에 들어 있는 시험용 영상을 씁니다. 손가락으로 쓰는 기기로 바꿔 열 때만 켜집니다.
+  const browser = await launch({ flags: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
   const problems = [];
   const notes = [];
   const pageErrors = [];
@@ -235,7 +237,7 @@ async function main() {
       await js('localStorage.clear()');
       await open(known);
 
-      // 우리 집에 놓아 보기: 이 브라우저에는 카메라가 없으므로 그림으로 그린 방이 열립니다.
+      // 우리 집에 놓아 보기: 마우스로 쓰는 기기에서는 그림으로 그린 방이 열립니다.
       const roomText = text('.room-head');
       await click('[data-room]');
       await sleep(3600);
@@ -254,6 +256,54 @@ async function main() {
       await click('.room-x');
       await sleep(250);
       await expect('방 화면을 닫으면 사라지고 단추로 돌아온다', `document.querySelectorAll('.room').length + ' ' + document.activeElement.hasAttribute('data-room')`, '0 true');
+
+      // 컴퓨터에서 열면 휴대폰으로 찍어 같은 숫자로 여는 QR 코드가 나옵니다.
+      const sameCode = async (name) => {
+        const [link, drawn] = await js(`[location.href, document.querySelector('.room-qr path')?.getAttribute('d') ?? '']`);
+        await expect(name, JSON.stringify(drawn !== '' && qrSvg(link).includes(`d="${drawn}"`)), true);
+      };
+      const codeSeen = `(() => { const q = document.querySelector('.room-qr'); return q ? getComputedStyle(q).display !== 'none' : false; })()`;
+      await size(1280, 800, 1);
+      await open(known);
+      await type('#f-groom', 70);
+      await sleep(600);
+      await click('[data-room]');
+      await sleep(1500);
+      await expect('컴퓨터 화면에는 휴대폰으로 여는 QR 코드가 보인다', codeSeen, true);
+      await sameCode('QR 코드에는 지금 넣은 숫자가 담긴 주소가 들어 있다');
+      await expect('QR 코드가 화면 안에 있고 단추와 겹치지 않는다', `(() => { const q = document.querySelector('.room-qr')?.getBoundingClientRect(); if (!q) return false; const over = [...document.querySelectorAll('.room button, .room-say, .room-head')].some((e) => { const r = e.getBoundingClientRect(); return r.left < q.right && r.right > q.left && r.top < q.bottom && r.bottom > q.top; }); return q.left >= 0 && q.right <= innerWidth && q.bottom <= innerHeight && q.width >= 150 && !over; })()`, true);
+      await expect('QR 코드 화면의 글자가 사이트 글꼴로 나온다', JSON.stringify(await strayLetters('.room')), '');
+      await click('.room-x');
+      await size(390, 844);
+      await sleep(250);
+      await open(known);
+      await click('[data-room]');
+      await sleep(900);
+      await expect('좁은 화면에는 QR 코드를 띄우지 않는다', codeSeen, false);
+      await click('.room-x');
+      await sleep(250);
+
+      // 휴대폰에서는 카메라가 비추는 방에 놓고, 카메라를 켜지 못하면 알리고 그림 방에 놓습니다.
+      await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+      await open(known);
+      await click('[data-room]');
+      await sleep(4200);
+      const live = `(() => { const b = document.querySelector('.room'); const v = b.querySelector('video'); return b.classList.contains('live') && v.videoWidth > 0 && !v.paused; })()`;
+      await expect('휴대폰에서는 카메라가 비추는 화면 위에 의자를 놓는다', live, true);
+      await expect('카메라 화면에서도 의자를 모두 놓고 금액을 말한다', text('.room-head'), /빈 의자 20개.*1,200,000원/);
+      await expect('카메라 화면에는 QR 코드가 없다', `document.querySelectorAll('.room-qr').length`, 0);
+      await js(`window.__stream = document.querySelector('.room video').srcObject; true`);
+      await click('.room-x');
+      await sleep(250);
+      await expect('화면을 닫으면 카메라를 끈다', `window.__stream.getTracks().every((t) => t.readyState === 'ended')`, true);
+      await js(`navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('', 'NotAllowedError')); true`);
+      await click('[data-room]');
+      await sleep(4200);
+      await expect('카메라를 켜지 못하면 알리고 그림 방에 의자를 놓는다', `${text('.room-say')} + ' / ' + ${text('.room-head')}`, /카메라를 켜지 못해 그림 방에 놓았습니다.*빈 의자 20개.*1,200,000원/);
+      await click('.room-x');
+      await sleep(250);
+      await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
+      await open(known);
 
       if (hasData) {
         // 조사한 보증인원과 AI가 말한 보증인원 견주기
@@ -309,6 +359,65 @@ async function main() {
       await expect('답장을 열면 물어본 쪽 숫자만 바뀐다', `document.querySelector('#f-groom').value + ' ' + document.querySelector('#f-bride').value`, '60 120');
       await expect('답장을 넣었다고 알려 준다', text('[data-back]'), /신부 쪽 하객 120명이라는 답장/);
       await expect('답장 화면의 글자가 사이트 글꼴로 나온다', JSON.stringify(await strayLetters('.hero')), '');
+
+      // 빈 의자에 초대하고, 받은 사람이 답장하고, 그 답장을 엽니다. 여기까지 신랑 쪽 60명, 신부 쪽 120명입니다.
+      const guestsNow = `document.querySelector('#f-groom').value + ' ' + document.querySelector('#f-bride').value`;
+      await js(catchShare);
+      await click('[data-act="invite"][data-side="g"]');
+      await sleep(150);
+      await expect('초대하는 글을 보낸다', 'window.sent', /자리를 하나 맡아 두었어요/);
+      await expect('초대하는 글과 주소에 돈과 보증인원이 없다', `/원|보증|[?&][gbqp]=/.test(window.sent)`, false);
+      await open(await sentPath());
+      await expect('초대장은 자리를 맡아 두었다고 말한다', text('h1'), '자리를 하나 맡아 두었어요');
+      await expect('초대장에는 메뉴가 없다', `document.querySelectorAll('nav').length`, 0);
+      await click('input[name="n"][value="2"]');
+      await expect('두 명을 고르면 의자가 두 개가 된다', `document.querySelectorAll('.seat-pic .rc').length + ' ' + ${text('[data-act="sit"]')}`, '2 2명 앉을게요');
+      await click('[data-seat-room]');
+      await sleep(1800);
+      await expect('초대받은 사람도 방에 의자를 놓아 볼 수 있고, 돈 이야기는 없다', text('.room-head'), '우리 자리');
+      await sameCode('초대장에서 여는 QR 코드에는 초대장 주소가 들어 있다');
+      await click('.room-x');
+      await sleep(250);
+      await js(catchShare);
+      await click('[data-act="decline"]');
+      await sleep(150);
+      await expect('못 온다는 답장도 보낼 수 있다', 'window.sent', /이번엔 가기 어려워요/);
+      await click('[data-act="sit"]');
+      await sleep(200);
+      await expect('앉겠다는 답장을 보낸다', 'window.sent', /^앉을게요! 2명 갈게요/);
+      await expect('답장하면 의자가 내 자리로 바뀐다', `${text('h1')} + ' ' + ${text('.seat-pic .rc text')}`, '이제 우리 자리예요 우리 자리');
+      await expect('초대장의 글자가 사이트 글꼴로 나온다', JSON.stringify(await strayLetters('main')), '');
+      const sitLink = await sentPath();
+      await open(sitLink);
+      await expect('답장을 열면 의자가 몇 개 찼는지 말한다', text('h1'), '빈 의자 2개가 찼습니다');
+      await expect('빈 의자 줄에서 의자가 하나씩 사라지기 시작한다', `document.querySelectorAll('.r-chairs .c').length`, 20);
+      await sleep(2600);
+      await expect('의자 줄과 수가 답장만큼 줄어서 멈춘다', `document.querySelectorAll('.r-chairs .c').length + ' ' + ${text('[data-out="headline"]')}`, '18 빈 의자 18개');
+      await expect('답장한 쪽 하객만 늘어난다', guestsNow, '62 120');
+      await expect('답장을 연 화면의 글자가 사이트 글꼴로 나온다', JSON.stringify(await strayLetters('.hero')), '');
+      await open(sitLink);
+      await expect('같은 답장을 다시 열면 두 번 세지 않는다', `${text('h1')} + ' ' + ${guestsNow}`, '이미 넣은 답장입니다 62 120');
+      await open(sitLink.replace('sit=2', 'sit=3'));
+      await expect('사람 수를 고쳐 보낸 답장은 달라진 만큼만 고친다', `${text('h1')} + ' ' + ${guestsNow}`, '빈 의자 1개가 찼습니다 63 120');
+      await expect('지금까지 받은 답장을 센다', text('[data-out="sat"]'), '지금까지 답장 1통으로 3명이 앉기로 했습니다.');
+      await js('localStorage.clear()');
+      await open(sitLink);
+      await sleep(700);
+      await expect('적어 둔 숫자가 없는 브라우저에서는 주소를 그대로 두고, 계산하던 브라우저에서 열라고 한다', `location.search.includes('sit=2') + ' ' + localStorage.length + ' ' + document.querySelector('.hero .hint').textContent.includes('계산하던 브라우저')`, 'true 0 true');
+      await open('/seat/?s=b&try=1');
+      await click('[data-act="sit"]');
+      await sleep(2200);
+      await expect('받는 사람 화면을 먼저 볼 때는 답장을 열었을 때의 화면으로 넘어가고 저장하지 않는다', `${text('h1')} + ' ' + location.search + localStorage.getItem('ec:seats')`, '빈 의자 1개가 찼습니다 null');
+      if (regionPath) {
+        await open(regionPath);
+        await type('#f-guarantee', 300);
+        await js(`document.querySelector('[data-invite-link]').click()`);
+        await sleep(1200);
+        await expect('다른 페이지에서 초대하러 가면 숫자를 홈으로 가져간다', `location.hash + ' ' + document.querySelector('#f-guarantee').value`, '#invite 300');
+      }
+      await js('localStorage.clear()');
+      await open('/?b=120&g=60&q=200&p=60000');
+      await type('#f-groom', 60);
 
       // 다시 온 사람: 며칠 뒤 새 측정 주가 나온 것처럼 저장된 날짜를 옛날로 바꿉니다.
       await js(`(() => { localStorage.setItem('ec:seen', JSON.stringify({ at: '2020-01-01', week: '2020-01-05', answers: 10, pay: 0 })); const d = new Date(Date.now() + 30 * 864e5); const ymd = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-'); localStorage.setItem('ec:wedding', JSON.stringify({ weddingDate: ymd, daysBefore: 10 })); return true; })()`);
@@ -396,6 +505,33 @@ async function main() {
           await type(`${row} input[data-k="p"]`, 0);
         }
       }
+      // 지역 자료가 늦거나, 오지 않거나, 비었을 때. 받는 함수를 바꿔 끼우고, 기다리는 시간은 20배 빨리 가게 합니다.
+      if (hasData) {
+        const slug = decodeURIComponent(regionPath.split('/')[2]);
+        const pickIt = `(() => { const s = document.querySelector('[data-region-pick]'); s.value = ${JSON.stringify(slug)}; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`;
+        const box = text('[data-region-out]');
+        await js('localStorage.clear()');
+        await open('/');
+        await js(`(() => { const [later, get] = [window.setTimeout, window.fetch]; window.quick = () => { window.setTimeout = (f, ms, ...a) => later(f, ms / 20, ...a); }; window.back = () => { window.setTimeout = later; window.fetch = get; }; window.quick(); window.fetch = (_, { signal }) => new Promise((ok, no) => signal.addEventListener('abort', () => no(new DOMException('', 'AbortError')))); return true; })()`);
+        await js(pickIt);
+        await expect('자료를 기다리는 동안 불러오는 중이라고 한다', box, /불러오는 중/);
+        await sleep(330);
+        await expect('4초가 넘으면 오래 걸린다고 한다', box, /평소보다 오래 걸립니다/);
+        await sleep(700);
+        await expect('15초 안에 못 받으면 그만두고 다시 부르는 단추를 준다', box, /15초 안에 받지 못했습니다.*다시 불러오기/);
+        await js(`window.fetch = () => Promise.resolve(new Response('', { status: 503 })); true`);
+        await click('[data-retry]');
+        await sleep(100);
+        await expect('서버가 오류를 돌려주면 받지 못했다고 한다', box, /불러오지 못했습니다.*다시 불러오기/);
+        await js(`(() => { window.back(); const get = window.fetch; window.fetch = async (...a) => { const j = await (await get(...a)).json(); return Response.json({ ...j, halls: [] }); }; return true; })()`);
+        await click('[data-retry]');
+        await sleep(500);
+        await expect('이름이 하나도 없는 지역이면 직접 적으라고 한다', box, /웨딩홀 이름이 나오지 않았습니다.*직접 적어 넣으세요.*출처: GenRank\.com/);
+        await js('window.back(); true');
+        await js(pickIt);
+        await sleep(700);
+        await expect('다시 부르면 이름이 나온 곳이 뜬다', 'document.querySelectorAll("[data-region-out] .hall-row").length > 0', true);
+      }
       await type('#add-hall-name', '우리 동네 홀');
       await js('document.querySelector("[data-add-hall]").requestSubmit()');
       await expect('직접 적어 넣은 홀이 목록에 생긴다', 'document.querySelectorAll("[data-my-list] .hall-row").length >= 1', true);
@@ -457,7 +593,7 @@ async function main() {
     }
 
     // ---------- 2. 좁은 화면에서 옆으로 넘치지 않는지 ----------
-    const kinds = [['홈', '/'], ['지역 목록', '/r/'], ['지역', regionPath], ['홀', hallPath], ['질문', questionPath], ['질문 목록', categoryPath], ['만든 방법', '/about/'], ['여쭤보기', '/ask/'], ['시연 영상', first('/demo-video')]].filter(([, p]) => p);
+    const kinds = [['홈', '/'], ['지역 목록', '/r/'], ['지역', regionPath], ['홀', hallPath], ['질문', questionPath], ['질문 목록', categoryPath], ['만든 방법', '/about/'], ['여쭤보기', '/ask/'], ['초대장', '/seat/'], ['시연 영상', first('/demo-video')]].filter(([, p]) => p);
     if ((!only || only === 'check') && part !== 'click') {
       // 첫 화면에 금액과 단추 두 개가 다 들어와야 무엇을 하는 곳인지 바로 압니다(브라우저 막대를 뺀 높이).
       for (const [w, h] of [[390, 664], [360, 640]]) {
@@ -469,6 +605,16 @@ async function main() {
         const end = await js(`Math.round(document.querySelector('.r-acts').getBoundingClientRect().bottom - (document.querySelector('.demo-banner')?.offsetHeight ?? 0))`);
         if (end > h - 6) problems.push(`홈 첫 화면(${w}×${h})에서 단추가 ${end}px까지 내려와 아래가 잘립니다`);
         else notes.push(`확인: 홈 첫 화면(${w}×${h})에 금액과 단추 두 개가 들어온다(${end}px)`);
+      }
+      for (const [w, h] of [[390, 664], [360, 640]]) {
+        await size(w, h);
+        await open('/seat/?s=g&d=2027-05-15');
+        const end = await js(`Math.round(document.querySelector('.seat-acts').getBoundingClientRect().bottom - (document.querySelector('.demo-banner')?.offsetHeight ?? 0))`);
+        if (end > h - 6) problems.push(`초대장 첫 화면(${w}×${h})에서 답장 단추가 ${end}px까지 내려와 아래가 잘립니다`);
+        else notes.push(`확인: 초대장 첫 화면(${w}×${h})에 의자와 답장 단추가 들어온다(${end}px)`);
+        const top = await js(`Math.round(document.querySelector('.seat h1').getBoundingClientRect().top - (document.querySelector('.demo-banner')?.offsetHeight ?? 0))`);
+        if (top < 16) problems.push(`초대장(${w}×${h})의 제목이 화면 맨 위에 붙어 있습니다(${top}px)`);
+        else notes.push(`확인: 초대장(${w}×${h})의 제목 위에 여백이 있다(${top}px)`);
       }
       await size(360, 740);
       for (const [label, p] of kinds) {
@@ -523,14 +669,14 @@ async function main() {
         })()`, '');
         await expect(`${label}: 현재 위치 줄이 머리 바로 아래에 있다`, `(() => { const c = document.querySelector('main > .crumbs'); const gap = c ? c.getBoundingClientRect().top - document.querySelector('.top').getBoundingClientRect().bottom : 0; return gap <= 16 ? '' : Math.round(gap) + 'px 떨어짐'; })()`, '');
         await expect(`${label}: 제목·설명·공유 그림이 있다`, '[document.title.length > 5, (document.querySelector("meta[name=description]")?.content ?? "").length > 30, Boolean(document.querySelector("meta[property=\\"og:image\\"]")?.content)].every(Boolean)', true);
-        await expect(`${label}: 화면에 '출처: GenRank.com'이 있다`, 'document.body.innerText.includes("출처: GenRank.com")', true);
+        if (label !== '초대장') await expect(`${label}: 화면에 '출처: GenRank.com'이 있다`, 'document.body.innerText.includes("출처: GenRank.com")', true);
       }
     }
 
     // ---------- 2-2. 넓은 화면에서 제목과 본문의 왼쪽 끝이 한 줄로 맞는지 ----------
     if ((only === 'check' || !only) && part !== 'click') {
       await size(1280, 900, 1);
-      for (const [label, p] of kinds) {
+      for (const [label, p] of kinds.filter(([l]) => l !== '초대장')) {
         await open(p);
         await expect(`${label}: 넓은 화면에서 제목의 왼쪽 끝이 모두 같다`, `(() => {
           const left = Math.round(document.querySelector('.brand').getBoundingClientRect().left);
@@ -552,7 +698,7 @@ async function main() {
           const step = w < 700 ? 2200 : 1500;
           for (let y = 0, i = 1; y < total; y += step, i += 1) {
             const { data } = await cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y, width: w, height: Math.min(step, total - y), scale: 1 } });
-            const key = ['home', 'regions', 'region', 'hall', 'question', 'questions', 'about', 'ask'][['홈', '지역 목록', '지역', '홀', '질문', '질문 목록', '만든 방법', '여쭤보기'].indexOf(label)];
+            const key = ['home', 'regions', 'region', 'hall', 'question', 'questions', 'about', 'ask', 'seat'][['홈', '지역 목록', '지역', '홀', '질문', '질문 목록', '만든 방법', '여쭤보기', '초대장'].indexOf(label)];
             await writeFile(path.join(outDir, `${tag}-${key}-${String(i).padStart(2, '0')}.png`), Buffer.from(data, 'base64'));
           }
         }

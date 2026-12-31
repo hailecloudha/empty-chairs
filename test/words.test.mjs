@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyChairs } from '../src/lib/calc.mjs';
-import { resultWords, ASKS, askLive, asksText, askText, backLines, daysBetween, replyText, shareText, icsFor, moneyEm, showNote, showStart } from '../src/lib/words.mjs';
+import { resultWords, ASKS, askLive, asksText, askText, backLines, daysBetween, replyText, roomWords, shareText, icsFor, moneyEm, showNote, showStart } from '../src/lib/words.mjs';
 
 const base = { bride: 80, groom: 70, guarantee: 200, mealPrice: 60000 };
 const words = (input) => resultWords(emptyChairs(input));
@@ -142,6 +142,19 @@ test('다시 온 사람에게 지난 계산, 남은 날, 새로 받은 답을 �
   assert.deepEqual(on('2027-02-07'), ['오늘은 예식장에 마지막 인원을 알리는 날입니다.']);
   assert.deepEqual(on('2027-02-10'), ['예식까지 4일 남았습니다. 예식장에 마지막 인원을 알리는 날은 지났습니다.']);
   assert.deepEqual(on('2027-03-01'), []);
+});
+
+test('다시 온 사람에게 초대에 답한 사람이 몇 명인지 말하고, 아무도 없으면 말하지 않는다', () => {
+  const seen = { at: '2026-12-28', week: '2026-12-27' };
+  const on = (seats) => backLines({ today: '2027-01-05', seen, seats });
+  assert.deepEqual(on({ k3f9a2: { s: 'g', n: 2 }, p0q1z8: { s: 'b', n: 1 } }), ['지금까지 답장 2통으로 3명이 앉기로 했습니다.']);
+  assert.deepEqual(on({}), []);
+  assert.deepEqual(backLines({ today: '2027-01-05', seen }), []);
+});
+
+test('방에 놓는 의자의 말은 빈 의자면 수와 값, 초대장의 의자면 자리 이름만이다', () => {
+  assert.deepEqual(roomWords({ count: 20, price: 67000 }, 3), { head: '빈 의자 3개', sum: '201,000원', tag: '67,000원', alt: '방에 빈 의자 20개를 놓은 화면. 1,340,000원' });
+  assert.deepEqual(roomWords({ count: 2, head: '우리 자리', tag: '여기 앉을게요' }, 1), { head: '우리 자리', sum: '', tag: '여기 앉을게요', alt: '방에 의자 2개를 놓은 화면. 우리 자리' });
 });
 
 test('답장으로 받은 숫자는 어느 쪽 몇 명인지 알린다', () => {

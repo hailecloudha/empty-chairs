@@ -223,14 +223,32 @@ async function main() {
       await hold(after);
     };
 
-    /** 하객 입장 장면을 멈춰 세우고, 영상 한 장마다 시계를 1/30초씩 돌리며 찍습니다. */
+    /** 하객 입장 장면을 처음에 멈춰 세우고, 장면의 길이(밀리초)를 돌려줍니다. */
+    const freeze = () => js(`(() => { window.__scene = document.getAnimations(); for (const a of window.__scene) { a.pause(); a.currentTime = 0; } return Math.max(...window.__scene.map((a) => a.effect.getComputedTiming().endTime)); })()`);
+    /** 멈춰 세운 장면을 영상 한 장마다 1/30초씩 돌리며 찍습니다. */
     const playScene = async () => {
-      const length = await js(`(() => { window.__scene = document.getAnimations(); for (const a of window.__scene) { a.pause(); a.currentTime = 0; } return Math.max(...window.__scene.map((a) => a.effect.getComputedTiming().endTime)); })()`);
+      const length = await freeze();
       for (let i = 1; (i * 1000) / FPS < length; i += 1) {
         await js(`(async () => { for (const a of window.__scene) a.currentTime = ${(i * 1000) / FPS}; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); return true; })()`);
         await push(await grab());
       }
       await js(`(async () => { document.querySelector('[data-show]').click(); await new Promise((r) => setTimeout(r, 120)); return true; })()`);
+    };
+
+    // 답장을 열면 950밀리초 뒤에 의자가 빠지기 시작합니다(app.js의 SEAT_WAIT). 그 시작을 붙잡아 두었다가 부릅니다.
+    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{ const later = window.setTimeout; window.setTimeout = (fn, ms, ...rest) => { if (ms !== 950) return later(fn, ms, ...rest); window.__seat = () => fn(...rest); return 0; }; }` });
+    /** 답장으로 의자가 차는 장면. 의자가 하나 빠질 때마다 움직임을 세워 놓고 1/30초씩 돌리며 찍습니다. */
+    const playSeats = async (count) => {
+      await js('window.__seat(); true');
+      for (let k = 0; k < count; k += 1) {
+        const length = await js(`(async () => { for (let i = 0; i < 40 && !document.getAnimations().length; i += 1) await new Promise((r) => setTimeout(r, 10)); [window.__leaving] = document.getAnimations(); window.__leaving.pause(); return window.__leaving.effect.getComputedTiming().endTime; })()`);
+        taps.push({ at: now(), kind: 'tap' });
+        for (let i = 1; (i * 1000) / FPS < length; i += 1) {
+          await js(`(async () => { window.__leaving.currentTime = ${(i * 1000) / FPS}; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); return true; })()`);
+          await push(await grab());
+        }
+        await js(`(async () => { window.__leaving.finish(); await new Promise((r) => setTimeout(r, 60)); return true; })()`);
+      }
     };
 
     /** 방에 의자를 놓는 화면. 화면이 다시 그려지는 시계를 붙잡아 영상 한 장마다 1/30초씩 돌립니다. */
@@ -299,45 +317,45 @@ async function main() {
       poster = now() - 0.4;
     }
     say(camera ? '휴대폰을 돌리면\n의자에 둘러싸입니다' : '휴대폰에서는 카메라가 비추는\n진짜 방에 놓입니다');
-    await swipe(-300, 0, 1.5);
-    await roll(0.4);
-    await swipe(-300, 0, 1.5);
+    await swipe(-300, 0, 1.7);
     await roll(0.9);
     await tap('.room-x', { move: 0.35, after: 0.2 });
     await hideFinger();
     await open('/');
 
+    // 초대장과 답장은 주소로 오갑니다. 보내기 창 대신 복사된 글에서 주소를 꺼내 엽니다.
+    const linkIn = async () => { const url = new URL((await js('window.__copied')).split('\n').at(-1)); return url.pathname.slice(new URL(base).pathname.replace(/\/+$/, '').length) + url.search; };
+    say('이미 식대를 내기로 한 자리이니\n사람을 초대합니다');
+    await js(`document.querySelector('[data-invite-link]').addEventListener('click', (e) => e.preventDefault()); true`);
+    await tap('[data-invite-link]', { after: 0.15 });
+    await scrollTo('#invite-h', 1.2, { at: 0.04 });
+    await hold(1.5);
+    await scrollTo('[data-act="invite"][data-side="b"]', 0.8, { at: 0.5 });
+    await tap('[data-act="invite"][data-side="b"]', { after: 1.2 });
+    await hideFinger();
+    await open(await linkIn());
+    say('받은 사람은 몇 명인지 고르고\n‘앉을게요’를 누릅니다');
+    await hold(1.6);
+    await tap('.seat-n label:nth-child(2)', { after: 0.7 });
+    await tap('[data-act="sit"]', { after: 1.3 });
+    await hideFinger();
+    await open(await linkIn());
+    say('그 답장을 열면 의자가 차고\n금액이 줄어듭니다');
+    await hold(0.9);
+    await playSeats(2);
+    await hold(1.9);
+
     const start = await js(`Object.fromEntries(['guarantee', 'groom', 'bride'].map((k) => [k, Number(document.querySelector('#f-' + k).value.replace(/,/g, ''))]))`);
     say(`${comma(start.guarantee)}명으로 계약한 예식 날,\n하객 ${comma(start.groom + start.bride)}명이 들어옵니다`);
-    await scrollTo('#result', 0.8, { at: 0.012 });
-    await tap('[data-show]', { after: 0.05 });
+    await scrollTo('[data-show]', 1.0, { at: 0.72 });
+    await tap('[data-show]', { after: 0.02 });
     await hideFinger();
+    await freeze();
+    await scrollTo('#result', 0.7, { at: 0.012 });
     await playScene();
     const seats = await result();
     say(`다 앉아도 ${seats[1]}은\n그대로 냅니다`);
     await hold(2.4);
-
-    say('하객이 몇 명 올지 모르면\n부모님께 여쭤봅니다');
-    await scrollTo('#f-bride', 1.2, { at: 0.3 });
-    await tap('[data-act="ask"][data-side="b"]', { after: 1.2 });
-    await hideFinger();
-    const linkIn = async () => { const url = new URL((await js('window.__copied')).split('\n').at(-1)); return url.pathname.slice(new URL(base).pathname.replace(/\/+$/, '').length) + url.search; };
-    const askLink = await linkIn();
-    await open(askLink);
-    say('부모님은 받은 주소에서\n숫자만 누르면 됩니다');
-    await hold(1.4);
-    for (let i = 0; i < 7; i += 1) await tap('[data-askp-step="-5"]', { move: i ? 0.05 : 0.5, after: 0.12 });
-    await hideFinger();
-    await hold(1.2);
-    await tap('[data-act="reply"]', { after: 0.9 });
-    await hideFinger();
-    const replyLink = await linkIn();
-    await open(replyLink);
-    const replied = await result();
-    say(`답장을 열면 바로 계산됩니다\n${replied[0]}, ${replied[1]}`);
-    await hold(1.6);
-    await scrollTo('#result', 1.0, { at: 0.012 });
-    await hold(2.0);
 
     const numbersIn = async (selector, pattern) => (await js(`document.querySelector(${quote(selector)})?.textContent ?? ''`)).match(pattern);
     const gapTitle = await numbersIn('#gap-h', /^(.+보증인원이) (.+)$/);
@@ -349,14 +367,6 @@ async function main() {
       await hold(3.4);
     }
 
-    const fit = await numbersIn('[data-out="fit"]', /하객이 ([\d,]+)명이면 ([\d,]+)곳 가운데 ([\d,]+)곳에서 빈 의자/);
-    if (fit) {
-      const where = await js(`document.querySelector('input[name="gap-group"]:checked')?.closest('label')?.textContent.trim() ?? ''`);
-      say(`AI가 숫자를 말한 ${where ? `${where} ` : ''}예식장 ${fit[2]}곳 중\n${fit[3]}곳에서 빈 의자가 생깁니다`);
-      await scrollTo('#fit-h', 1.4, { at: 0.03 });
-      await hold(3.2);
-    }
-
     const fact = await numbersIn('#fact-h', /답 ([\d,]+)편 가운데 하객이 덜 와도 낸다고 알려 준 답은 ([\d,]+)편/);
     if (fact) {
       say(`웨딩홀을 물은 AI 답 ${fact[1]}편 중\n덜 와도 낸다고 알려 준 답은 ${fact[2]}편`);
@@ -366,7 +376,14 @@ async function main() {
       await hold(2.4);
       say('어느 AI가 언제 뭐라고 했는지\n문장 그대로 볼 수 있습니다');
       await scrollTo('.told', 1.5, { at: 0.03 });
-      await hold(2.8);
+      await hold(2.6);
+    }
+
+    const clash = await numbersIn('.clash-list .cl-gap', /([\d,]+)명이면 적어도 ([\d,]+원) 차이/);
+    if (clash) {
+      say(`같은 예식장도 AI마다 밥값이 다릅니다\n${clash[1]}명이면 적어도 ${clash[2]} 차이`);
+      await scrollTo('#clash-h', 1.6, { at: 0.03 });
+      await hold(3.8);
     }
 
     const regions = await js(`[...(document.querySelector('[data-region-pick]')?.options ?? [])].map((o) => o.value).filter(Boolean)`);

@@ -8,7 +8,8 @@ const low = (list) => (list.length ? Math.min(...list) : 0);
 const high = (list) => (list.length ? Math.max(...list) : 0);
 // "7만 원대"는 79,999원까지, "5만 8천 원대"는 58,999원까지로 봅니다.
 const slack = (price) => (price % 10_000 === 0 ? 9_999 : 999);
-const topOf = (s) => high(s.price) + (s.about ? slack(high(s.price)) : 0);
+/** 이 AI가 말한 식대의 가장 큰 값. 어림이면 그 끝까지입니다. */
+export const priceTop = (s) => high(s.price) + (s.about ? slack(high(s.price)) : 0);
 
 /**
  * 여러 AI가 말한 숫자를 하나로 모읍니다. 계산에는 가장 낮은 숫자(g, p)를 씁니다.
@@ -20,7 +21,7 @@ export function mergeSaid(said = []) {
   const g = said.flatMap((s) => s.guarantee ?? []);
   const p = said.flatMap((s) => s.price ?? []);
   if (!g.length && !p.length) return null;
-  return { g: low(g), gMax: high(g), p: low(p), pMax: high(said.filter((s) => s.price?.length).map(topOf)), wide: high(g) > low(g) * 2 };
+  return { g: low(g), gMax: high(g), p: low(p), pMax: high(said.filter((s) => s.price?.length).map(priceTop)), wide: high(g) > low(g) * 2 };
 }
 
 /** 가운데 값. 짝수 개면 가운데 두 값의 평균입니다. */
@@ -80,11 +81,14 @@ function aboutPrice(list) {
   return lo === hi ? `${lo / 10_000}만 원대` : `${lo / 10_000}만~${hi / 10_000}만 원대`;
 }
 
+/** "48,000원", "3만 원대" */
+export const priceWords = ({ price = [], about = false }) => (about ? aboutPrice(price) : range(price, '원'));
+
 /** "보증 250~300명, 식대 7만 원대" */
 export function figureWords({ guarantee = [], price = [], about = false } = {}) {
   const bits = [];
   if (guarantee.length) bits.push(`보증 ${range(guarantee, '명')}`);
-  if (price.length) bits.push(`식대 ${about ? aboutPrice(price) : range(price, '원')}`);
+  if (price.length) bits.push(`식대 ${priceWords({ price, about })}`);
   return bits.join(', ');
 }
 
@@ -99,11 +103,28 @@ export function saidWords(said = []) {
 }
 
 /**
+ * 같은 예식장의 식대를 두고 가장 멀리 벌어진 두 AI를 찾습니다. 싼 쪽이 말한 가장 큰 값에서 비싼 쪽이 말한 가장 작은 값까지 잽니다.
+ * @returns {{gap: number, low: object, high: object}|null} 겹치면 gap이 0이고, 식대를 말한 AI가 둘이 안 되면 null
+ */
+export function priceGap(said = []) {
+  const rows = said.filter((s) => s.price?.length);
+  if (new Set(rows.map((s) => s.model_id)).size < 2) return null;
+  let found = { gap: 0, low: rows[0], high: rows[0] };
+  for (const a of rows) {
+    for (const b of rows) {
+      const gap = low(b.price) - priceTop(a);
+      if (a.model_id !== b.model_id && gap > found.gap) found = { gap, low: a, high: b };
+    }
+  }
+  return found;
+}
+
+/**
  * AI끼리 말한 숫자가 어긋나는지 봅니다. 두 AI가 말한 범위가 겹치지 않으면 어긋난 것입니다.
  * @returns {boolean|null} 같은 것을 말한 AI가 둘이 안 되면 null
  */
 export function differs(said = []) {
-  const span = (s, key) => (key === 'price' ? [low(s.price), topOf(s)] : [low(s.guarantee), high(s.guarantee)]);
+  const span = (s, key) => (key === 'price' ? [low(s.price), priceTop(s)] : [low(s.guarantee), high(s.guarantee)]);
   let compared = false;
   for (const key of ['guarantee', 'price']) {
     const rows = said.filter((s) => s[key]?.length);

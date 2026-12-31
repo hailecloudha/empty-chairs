@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { deriveQuestion, groupLookup, onlyShown, recentWeeks, weekRecord, tally, hallIndex, looksLikeVenue, isVenueQuestion } from '../src/lib/derive.mjs';
+import { deriveQuestion, groupLookup, onlyShown, priceClashes, recentWeeks, weekRecord, tally, hallIndex, looksLikeVenue, isVenueQuestion } from '../src/lib/derive.mjs';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/question-results.json', import.meta.url), 'utf8'));
 const places = new Set(['관악', '구로', '구로구', '강남']);
@@ -97,6 +97,28 @@ test('주별 기록에는 지역 묶음마다 AI가 말한 숫자의 가운데 �
   assert.deepEqual(rec.said, { national: row, seoul: row });
   const json = JSON.stringify(rec);
   assert.ok(!json.includes('gana-wedding') && !json.includes('가나웨딩홀'), '예식장 이름은 남기지 않는다');
+});
+
+test('같은 질문에 답한 AI끼리 식대가 어긋난 예식장만 이름을 남긴다', () => {
+  const hall = (slug, ...said) => ({ slug, name: `${slug}홀`, mentions: 1, models: 1, named_by: [], said });
+  const at = (model_id, price, about = false) => ({ model_id, guarantee: [], price, about, quote: '문장' });
+  const questions = [
+    { slug: 'q1', week_start: '2026-12-27', answers: [], halls: [hall('가', at('a', [48000]), at('b', [110000])), hall('나', at('a', [60000]), at('b', [60000])), hall('다', at('a', [70000]))] },
+    { slug: 'q2', week_start: '2026-12-27', answers: [], halls: [hall('라', at('a', [58000]), at('b', [40000], true)), hall('다', at('b', [90000]))] },
+  ];
+  const got = priceClashes(questions);
+  assert.equal(got.compared, 3, '질문이 다르면 견주지 않는다(다홀)');
+  assert.deepEqual(got.rows.map((r) => [r.slug, r.question, r.gap]), [['가', 'q1', 62000], ['라', 'q2', 8001]]);
+  assert.deepEqual(got.rows[0].low, { model_id: 'a', price: [48000], about: false });
+  const rec = weekRecord(questions);
+  assert.deepEqual(rec.clash, got);
+  assert.ok(!JSON.stringify(rec).includes('나홀') && !JSON.stringify(rec).includes('문장'), '어긋나지 않은 곳의 이름과 문장은 남기지 않는다');
+
+  const older = { ...rec, week_start: '2026-12-20', clash: { compared: 5, rows: [{ ...got.rows[1], gap: 9000 }] } };
+  const r = recentWeeks([older, { ...rec, week_start: '2026-12-27' }, { week_start: '2026-12-13', questions: {} }]);
+  assert.equal(r.clash.compared, 8);
+  assert.equal(r.clash.count, 3);
+  assert.deepEqual(r.clash.rows.map((c) => [c.slug, c.week_start, c.gap]), [['가', '2026-12-27', 62000], ['라', '2026-12-20', 9000]], '한 예식장은 가장 크게 벌어진 주만');
 });
 
 test('최근 4주의 기록을 더한다', () => {

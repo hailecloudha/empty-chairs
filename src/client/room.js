@@ -3,6 +3,8 @@
 // 카메라가 없거나 허락하지 않으면 그림 방에 놓고, 기울기 센서가 없으면 손가락이나 마우스, 화살표 키로 둘러봅니다.
 
 import { won } from '../lib/calc.mjs';
+import { roomWords } from '../lib/words.mjs';
+import { qrSvg } from '../lib/qr.mjs';
 import { AROUND_MAX, INKS, aroundMe, blended, chairFaces, deviceFacing, drawnRoom, dropTimes, facing, headingOf, project, projectFace, turned } from '../lib/room.mjs';
 
 const EYE = 1.5;
@@ -24,14 +26,16 @@ const WORDS = {
   drag: '화면을 밀어 둘러보세요.',
   noCamera: '카메라를 켜지 못해 그림 방에 놓았습니다. 화면을 밀어 둘러보세요.',
   desk: '마우스로 밀거나 화살표 키를 눌러 둘러보세요. 휴대폰으로 열면 카메라로 내 방에 놓아 볼 수 있습니다.',
+  scan: '휴대폰으로 찍어 열면 카메라가 비추는 내 방에 놓입니다.',
 };
 
 /**
- * @param {{choices:{label:string, count:number, price:number}[], site:string, calm:boolean, back?:HTMLElement}} opts
+ * @param {{choices:{label?:string, count:number, price?:number, head?:string, tag?:string}[], link:string, site:string, calm:boolean, back?:HTMLElement}} opts
  *   choices 번갈아 놓아 볼 경우들(이름, 빈 의자 수, 한 명 식대). 하나면 고르는 단추를 두지 않습니다.
- *   site 사진 아래에 적을 주소, calm 움직임을 줄여 달라고 설정한 기기인지, back 닫은 뒤 초점을 돌려줄 단추
+ *           초대장에서 열면 식대 대신 head(위에 적을 말)와 tag(의자가 놓일 때 떠오르는 말)를 줍니다.
+ *   link 같은 화면을 휴대폰에서 열 주소(컴퓨터에서 QR 코드로 보여 줍니다), site 사진 아래에 적을 주소, calm 움직임을 줄여 달라고 설정한 기기인지, back 닫은 뒤 초점을 돌려줄 단추
  */
-export function openRoom({ choices, site, calm, back }) {
+export function openRoom({ choices, link, site, calm, back }) {
   // 의자를 놓는 차례는 수가 달라도 같아서, 가장 많은 경우의 자리를 잡아 두고 앞에서부터 필요한 만큼 놓습니다.
   const most = Math.max(...choices.map((c) => c.count));
   const spots = aroundMe(most).map((s, i) => ({ ...s, i })).sort((a, b) => b.r - a.r);
@@ -66,7 +70,12 @@ export function openRoom({ choices, site, calm, back }) {
   const group = make('div', { className: 'room-picks' }, ...picks);
   group.setAttribute('role', 'group');
   group.setAttribute('aria-label', '보증인원');
+  const scan = make('figure', { className: 'room-qr', innerHTML: handheld ? '' : qrSvg(link) });
   const box = make('dialog', { className: 'room', tabIndex: -1 }, video, canvas, make('div', { className: 'room-top' }, title, close), make('div', { className: 'room-low' }, say, ...(picks.length ? [group] : []), make('div', { className: 'room-acts' }, snap, again)));
+  if (scan.firstChild) {
+    scan.append(make('figcaption', { textContent: WORDS.scan }));
+    box.append(scan);
+  }
   box.setAttribute('aria-labelledby', 'room-h');
   document.body.append(box);
   box.showModal();
@@ -189,7 +198,7 @@ export function openRoom({ choices, site, calm, back }) {
     }
     // 의자가 놓일 때마다 한 명 식대가 떠올랐다가 사라집니다.
     if (!calm && now < quietAt) {
-      const tag = won(pick.price);
+      const { tag } = roomWords(pick, pick.count);
       const tagEvery = Math.ceil(drawnOf(pick) / 45);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -214,16 +223,17 @@ export function openRoom({ choices, site, calm, back }) {
 
   // 그림에 다 그리지 못하는 수여도 숫자는 끝까지 셉니다.
   function countUp(now) {
-    const { count, price } = pick;
+    const { count } = pick;
     const all = drawnOf(pick);
     const done = calm ? all : times.filter((t) => now - t >= FALL * 0.72).length;
     const n = done >= all ? count : Math.round((done / all) * count);
     if (n === landed) return;
     landed = n;
-    head.textContent = `빈 의자 ${won(n).slice(0, -1)}개`;
-    sum.textContent = won(n * price);
+    const words = roomWords(pick, n);
+    head.textContent = words.head;
+    sum.textContent = words.sum;
     if (n === count) {
-      canvas.setAttribute('aria-label', `방에 빈 의자 ${count}개를 놓은 화면. ${won(count * price)}`);
+      canvas.setAttribute('aria-label', words.alt);
       snap.disabled = false;
     }
   }
@@ -264,10 +274,11 @@ export function openRoom({ choices, site, calm, back }) {
     due = true;
     landed = -1;
     snap.disabled = true;
-    canvas.setAttribute('aria-label', '방에 빈 의자를 하나씩 놓는 중입니다.');
+    canvas.setAttribute('aria-label', '방에 의자를 하나씩 놓는 중입니다.');
     if (!fresh) return;
-    head.textContent = '빈 의자 0개';
-    sum.textContent = won(0);
+    const words = roomWords(pick, 0);
+    head.textContent = words.head;
+    sum.textContent = words.sum;
   }
 
   /* ----- 카메라 ----- */
@@ -335,7 +346,7 @@ export function openRoom({ choices, site, calm, back }) {
   snap.addEventListener('click', async () => {
     const blob = await photo();
     if (!blob) return;
-    const file = new File([blob], `빈-의자-${pick.count}개.jpg`, { type: 'image/jpeg' });
+    const file = new File([blob], `${roomWords(pick, pick.count).head.replaceAll(' ', '-')}.jpg`, { type: 'image/jpeg' });
     if (handheld && navigator.canShare?.({ files: [file] })) {
       try {
         await navigator.share({ files: [file] });

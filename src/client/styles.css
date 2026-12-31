@@ -99,6 +99,7 @@ b, strong { font-weight: 800; }
 h1 { font: 400 var(--t-h1)/1.16 var(--display); letter-spacing: -0.01em; }
 .lead { margin-top: 1rem; max-width: 30em; font-size: var(--t-lead); line-height: 1.65; }
 .hero .src { margin-top: 0.6rem; }
+.hero .src a { margin-right: 0.35rem; }
 .hero .lead + .prose { margin-top: 0.7rem; }
 /* 360×640 화면에서도 금액과 단추 두 개가 첫 화면에 들어오게 좁은 화면은 여백을 줄입니다. */
 @media (max-width: 40rem) { .hero { padding-block: 0.4rem 0.75rem; } .hero .lead { margin-top: 0.65rem; line-height: 1.5; } .hero .src { margin-top: 0.4rem; } }
@@ -145,10 +146,11 @@ p.cite { margin-top: 1.25rem; }
 .r-money { font: 400 var(--t-money)/1.02 var(--display); font-size: min(var(--t-money), calc(100cqi / var(--em, 5.6))); line-height: calc(var(--t-money) * 1.02); white-space: nowrap; color: var(--rose); letter-spacing: -0.015em; font-variant-numeric: tabular-nums; margin-top: calc(var(--t-money) * 0.1); }
 .sheet[data-tone="ok"] .r-money { color: var(--leaf); }
 .sheet[data-tone="idle"] .r-money { color: var(--line-2); }
+.r-chairs svg { width: 100%; max-width: 25rem; height: auto; margin-top: 0.55rem; }
 .r-how { margin-top: 0.7rem; max-width: 30em; text-wrap: balance; }
 
 .r-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-top: 0.8rem; }
-.r-acts .btn { min-height: 4rem; padding: 0.4rem 0.7rem; line-height: 1.3; text-wrap: balance; }
+.r-acts .btn { min-height: 4rem; padding: 0.4rem 0.7rem; line-height: 1.3; text-align: center; text-wrap: balance; }
 .r-acts [hidden] + .btn { grid-column: 1 / -1; }
 .b-chair { flex: none; width: 1.5rem; height: 2.1rem; margin-right: 0.6rem; fill: none; stroke: var(--pink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @media (min-width: 62rem) { .r-acts { grid-template-columns: auto auto; justify-content: start; } .r-acts .btn { min-height: 3.6rem; padding-inline: 1.6rem; } }
@@ -175,6 +177,7 @@ p.cite { margin-top: 1.25rem; }
 .dot.only { background: var(--pink); }
 .dot.pay { background: var(--rose); }
 .unit-note { margin-top: 0.4rem; font-size: var(--t-small); color: var(--ink-2); }
+.hall .chip { margin-top: 0.9rem; }
 
 .whatif { margin-top: 1.4rem; padding-top: 1.2rem; border-top: 2px dashed var(--line); display: grid; gap: 0.6rem; }
 .whatif li { position: relative; padding-left: 1.6rem; }
@@ -242,6 +245,37 @@ p.cite { margin-top: 1.25rem; }
 @media (min-width: 62rem) { .dock { display: none; } }
 html:not(.js) .dock { display: none; }
 
+/* 빈 의자에 초대하기 */
+.invite { display: grid; gap: 0 3.5rem; scroll-margin-top: 1rem; }
+.invite-pic { margin-top: 1.1rem; }
+.invite-pic svg, .seat-pic svg { width: 100%; height: auto; border-radius: 30px; }
+.invite .prose { margin-top: 1.1rem; }
+.steps { display: grid; gap: 0.65rem; margin-top: 1.1rem; max-width: 36em; counter-reset: step; }
+.steps li { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: 0.7rem; counter-increment: step; }
+.steps li::before { content: counter(step); display: grid; place-items: center; width: 2rem; height: 2rem; background: var(--pink); border-radius: 50%; font: 400 1.15rem/1 var(--display); }
+.invite .actions .btn { flex: 1 1 14rem; max-width: 22rem; }
+.sat { font-weight: 700; }
+.sat a { display: inline-block; padding-block: 0.5rem; }
+@media (min-width: 62rem) {
+  .invite { grid-template-columns: minmax(0, 1fr) minmax(20rem, 27rem); align-items: start; }
+  .invite > * { grid-column: 1; }
+  .invite > .invite-pic { grid-column: 2; grid-row: 1 / span 2; margin-top: 0; }
+}
+
+/* 초대받은 사람이 보는 화면: 휴대폰 한 화면에 의자, 사람 수, 답장 단추까지 들어옵니다. */
+.seat { max-width: 30rem; }
+.seat h1 { font-size: clamp(2rem, 8.4vw, 2.6rem); }
+@media (max-width: 40rem) { .seat { padding-top: 1.25rem; } }
+.seat-pic { margin-top: 0.9rem; }
+.seat-n { margin-top: 0.9rem; }
+.seat-n legend { font-weight: 800; margin-bottom: 0.4rem; }
+.seat-n .seg { grid-template-columns: repeat(4, 1fr); }
+.seat-n .seg span { min-height: 3rem; }
+.seat-acts { display: grid; grid-template-columns: 1.35fr 1fr; gap: 0.6rem; margin-top: 0.9rem; }
+.seat-acts .btn { min-height: 4rem; padding-inline: 0.6rem; }
+.seat-acts .btn:first-child { font: 400 1.5rem/1.2 var(--display); }
+.seat-room { margin-top: 1rem; }
+
 /* 거실에 놓아 보기 */
 .living { display: grid; gap: 1.5rem; }
 .living .btn { margin-top: 1.1rem; }
@@ -275,6 +309,12 @@ html:not(.js) .dock { display: none; }
 .room-pick b { font: 400 1.35rem/1.2 var(--display); color: var(--rose); }
 .room-pick[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
 .room-pick[aria-pressed="true"] b { color: #fff; }
+/* 컴퓨터에서 보던 화면을 휴대폰으로 찍어 여는 QR 코드. 좁은 화면에서는 의자를 가리므로 띄우지 않습니다. */
+.room-qr { display: none; }
+@media (min-width: 62rem) {
+  .room-qr { position: absolute; right: 1rem; bottom: 1rem; display: block; width: 13rem; margin: 0; padding: 0.6rem 0.9rem 0.9rem; background: var(--sheet); border: 2px solid var(--line); border-radius: 26px; font-weight: 700; font-size: var(--t-small); line-height: 1.45; text-align: center; text-wrap: balance; }
+  .room-qr svg { display: block; width: 100%; height: auto; }
+}
 .btn:disabled { opacity: 0.55; cursor: default; }
 
 /* 부모님께 여쭤보기 */
@@ -371,6 +411,28 @@ main > .band + section, main > .band + .wrap { margin-top: var(--section); }
 .said b { font: 400 1.2rem/1.4 var(--display); }
 .said q { quotes: "“" "”"; color: var(--ink-2); }
 .said .ext { font-size: var(--t-small); }
+
+/* 같은 예식장을 두고 AI끼리 다르게 말한 식대: 두 점이 두 AI의 말, 사이의 선이 차이 */
+.clash-list > li { display: grid; gap: 0.3rem 1.5rem; }
+.cl-gap { font-weight: 700; }
+.cl-gap strong { font: 400 1.6rem/1.2 var(--display); color: var(--rose); font-variant-numeric: tabular-nums; }
+.clash-list svg { width: 100%; height: auto; margin-block: 0.35rem; }
+.cl-two { display: flex; justify-content: space-between; gap: 0.6rem; line-height: 1.45; }
+.cl-two > span { font-size: var(--t-small); }
+.cl-two b { display: block; font: 400 1.25rem/1.3 var(--display); white-space: nowrap; }
+.cl-high { text-align: right; }
+.cl-src { font-size: var(--t-small); color: var(--ink-2); }
+.cl-src a { display: inline-block; padding-block: 0.6rem; margin-right: 0.7rem; }
+.clash-list + .prose { margin-top: 1.1rem; }
+@media (min-width: 50rem) {
+  .clash-list > li { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr); }
+  .clash-list .hall-name, .clash-list .cl-gap { grid-column: 1; }
+  .clash-list svg { grid-column: 2; grid-row: 1; align-self: center; }
+  .clash-list .cl-two { grid-column: 2; grid-row: 2; }
+  .clash-list .cl-src { grid-column: 1 / -1; }
+}
+.by-ai { margin-top: 2.25rem; }
+.by-ai .prose { margin-top: 0.6rem; }
 
 /* 전화해서 적어 두는 서식지 */
 .call .field-select { margin-top: 1.25rem; max-width: 26rem; }

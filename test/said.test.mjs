@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { differs, figureWords, fitRows, fitWords, hallWords, median, mergeSaid, saidByGroup, saidWords } from '../src/lib/said.mjs';
+import { differs, figureWords, fitRows, fitWords, hallWords, median, mergeSaid, priceGap, priceWords, saidByGroup, saidWords } from '../src/lib/said.mjs';
 import { emptyChairs, DEFAULT_STATE } from '../src/lib/calc.mjs';
 import { toldWords, askAgain } from '../src/lib/words.mjs';
 
@@ -120,4 +120,23 @@ test('AI가 말한 보증인원과 식대의 가운데 값을 지역 묶음마�
   // 전국은 어느 질문에서 나왔든 예식장마다 가장 낮은 숫자 하나로 셉니다.
   assert.deepEqual(out.national, { guarantee: 185, halls: 4, mealPrice: 65000, priced: 4 });
   assert.deepEqual(Object.keys(out).sort(), ['metro', 'national', 'seoul']);
+});
+
+test('같은 예식장의 식대를 두고 가장 멀리 벌어진 두 AI를 찾는다', () => {
+  const said = [
+    { model_id: 'a', guarantee: [200], price: [48000], about: false },
+    { model_id: 'b', guarantee: [], price: [110000], about: false },
+    { model_id: 'c', guarantee: [], price: [60000, 70000], about: true },
+  ];
+  const got = priceGap(said);
+  assert.equal(got.gap, 62000);
+  assert.deepEqual([got.low.model_id, got.high.model_id], ['a', 'b']);
+  // "3만 원대"는 39,999원까지로 보고 그 끝에서부터 잽니다.
+  assert.equal(priceGap([{ model_id: 'a', price: [30000], about: true }, { model_id: 'b', price: [82000] }]).gap, 42001);
+  // 범위가 겹치면 벌어지지 않은 것이고, 식대를 말한 AI가 둘이 안 되면 견줄 수 없습니다.
+  assert.equal(priceGap([{ model_id: 'a', price: [60000], about: true }, { model_id: 'b', price: [66000] }]).gap, 0);
+  assert.equal(priceGap([{ model_id: 'a', price: [60000] }, { model_id: 'a', price: [90000] }]), null);
+  assert.equal(priceGap([{ model_id: 'a', price: [60000] }, { model_id: 'b', guarantee: [200], price: [] }]), null);
+  assert.equal(priceWords({ price: [48000] }), '48,000원');
+  assert.equal(priceWords({ price: [30000], about: true }), '3만 원대');
 });

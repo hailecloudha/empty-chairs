@@ -1,8 +1,9 @@
 // 페이지마다 공유용 그림(og:image, 1200×630 PNG)을 만듭니다.
-// 왼쪽에 제목과 한 줄, 오른쪽에 그 페이지 예시 숫자로 그린 좌석 배치도를 둡니다. 홈은 빈 의자를 거실에 놓은 그림입니다.
+// 왼쪽에 제목과 한 줄, 오른쪽에 그 페이지 예시 숫자로 그린 좌석 배치도를 둡니다. 홈은 빈 의자를 거실에 놓은 그림이고,
+// 초대장은 의자 하나만 크게 그리고 사이트 이름과 출처를 적지 않습니다.
 
 import { Resvg } from '@resvg/resvg-js';
-import { livingSvg } from '../lib/room.mjs';
+import { livingSvg, seatPicture } from '../lib/room.mjs';
 import { seatPlan, seatSvg, PALETTE } from '../lib/seatmap.mjs';
 
 const W = 1200;
@@ -90,12 +91,13 @@ function mark(x, y, s) {
 }
 
 /**
- * @param {{title: string, line?: string, state: object, picture?: 'living'}} og picture를 적지 않으면 좌석 배치도
+ * @param {{title: string, line?: string, state?: object, picture?: 'living'|'seat'}} og picture를 적지 않으면 좌석 배치도
  * @returns {string} SVG 글
  */
 export function ogSvg({ title, line = '', state, picture }) {
   const left = 76;
   const textMax = 560;
+  const invite = picture === 'seat';
   // 제목과 한 줄이 들어갈 자리: 위 150px부터 372px 높이. 그 아래는 출처 줄 자리입니다.
   const AVAIL = 372;
   const GAP = 26;
@@ -134,8 +136,10 @@ export function ogSvg({ title, line = '', state, picture }) {
 
   const parts = [];
   parts.push(`<rect width="${W}" height="${H}" fill="${PAPER}"/>`);
-  parts.push(mark(left - 6, 50, 64));
-  parts.push(`<text x="${left + 68}" y="96" font-family="Jua" font-size="40" fill="${INK}">빈 의자값</text>`);
+  if (!invite) {
+    parts.push(mark(left - 6, 50, 64));
+    parts.push(`<text x="${left + 68}" y="96" font-family="Jua" font-size="40" fill="${INK}">빈 의자값</text>`);
+  }
 
   t.lines.forEach((s, i) => {
     parts.push(`<text x="${left}" y="${(top + t.size * 0.86 + i * titleLh).toFixed(1)}" font-family="Jua" font-size="${t.size}" fill="${INK}">${esc(s)}</text>`);
@@ -144,21 +148,25 @@ export function ogSvg({ title, line = '', state, picture }) {
   l.lines.forEach((s, i) => {
     parts.push(`<text x="${left}" y="${(lineTop + l.size * 0.86 + i * lineLh).toFixed(1)}" font-family="NanumSquareRound" font-weight="800" font-size="${l.size}" fill="${ROSE}">${esc(s)}</text>`);
   });
-  parts.push(`<text x="${left}" y="572" font-family="NanumSquareRound" font-weight="800" font-size="26" fill="${INK2}">출처: GenRank.com, 한국소비자원 참가격</text>`);
+  if (!invite) parts.push(`<text x="${left}" y="572" font-family="NanumSquareRound" font-weight="800" font-size="26" fill="${INK2}">출처: GenRank.com, 한국소비자원 참가격</text>`);
 
   // 오른쪽: 좌석 배치도 한 장, 또는 빈 의자를 놓은 거실
   const living = picture === 'living';
   const sheet = living ? { x: 640, y: 60, w: 500, h: 510 } : { x: 700, y: 60, w: 424, h: 510 };
   const frame = `x="${sheet.x}" y="${sheet.y}" width="${sheet.w}" height="${sheet.h}" rx="40"`;
+  const place = (svg, box, fitting) => {
+    const [, w, h] = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svg);
+    return `<clipPath id="sheet"><rect ${frame}/></clipPath><rect ${frame} fill="#fff"/><g clip-path="url(#sheet)"><svg x="${box.x}" y="${box.y}" width="${box.w}" height="${box.h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid ${fitting}">${svg.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '')}</svg></g><rect ${frame} fill="none" stroke="${LINE}" stroke-width="3"/>`;
+  };
+  if (invite) {
+    parts.push(place(seatPicture({ W: 424, H: 510 }), sheet, 'slice'));
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${parts.join('')}</svg>`;
+  }
   const plan = seatPlan(state);
   const empty = plan.counts.empty;
   const map = living ? livingSvg(empty, { W: 360, H: 238 }) : seatSvg(plan);
-  const vb = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(map);
-  const inner = map.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '');
   const box = living ? { ...sheet, h: sheet.h - 92 } : { x: sheet.x + 28, y: sheet.y + 26, w: sheet.w - 56, h: sheet.h - 118 };
-  parts.push(`<clipPath id="sheet"><rect ${frame}/></clipPath><rect ${frame} fill="#fff"/>`);
-  parts.push(`<g clip-path="url(#sheet)"><svg x="${box.x}" y="${box.y}" width="${box.w}" height="${box.h}" viewBox="0 0 ${vb[1]} ${vb[2]}" preserveAspectRatio="xMidYMid ${living ? 'slice' : 'meet'}">${inner}</svg></g>`);
-  parts.push(`<rect ${frame} fill="none" stroke="${LINE}" stroke-width="3"/>`);
+  parts.push(place(map, box, living ? 'slice' : 'meet'));
   const caption = empty > 0 ? `빈 의자 ${empty}개` : '빈 의자 없음';
   const cw = textWidth(caption, 40) + 38;
   const cx = sheet.x + sheet.w / 2;
@@ -169,7 +177,7 @@ export function ogSvg({ title, line = '', state, picture }) {
 }
 
 /**
- * @param {{title: string, line?: string, state: object, picture?: 'living'}} og picture를 적지 않으면 좌석 배치도
+ * @param {{title: string, line?: string, state?: object, picture?: 'living'|'seat'}} og picture를 적지 않으면 좌석 배치도
  * @param {{fontFiles: string[]}} opts  주아 TTF와 나눔스퀘어라운드 ExtraBold TTF 경로
  * @returns {Buffer} PNG
  */

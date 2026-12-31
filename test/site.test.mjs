@@ -76,13 +76,13 @@ test('빈 값이 화면에 새지 않는다', () => {
 });
 
 test('자료가 나오는 페이지 본문에는 출처·측정 주·GenRank 링크가 있다', () => {
-  // about은 만든 방법, ask는 부모님이 숫자만 누르는 화면이라 AI 답 자료가 없습니다.
-  for (const p of listed.filter((x) => !['about', 'ask'].includes(kindOf(x)))) {
+  // about은 만든 방법, ask는 부모님이 숫자만 누르는 화면, seat는 초대받은 사람이 보는 화면이라 AI 답 자료가 없습니다.
+  for (const p of listed.filter((x) => !['about', 'ask', 'seat'].includes(kindOf(x)))) {
     const main = mainOf(p.html);
     assert.ok(/<p class="src"><strong>출처: GenRank\.com<\/strong> <span class="nb">측정 주 <time datetime="\d{4}-\d{2}-\d{2}">/.test(main), `${p.path || '홈'} 본문에 출처와 측정 주가 없습니다`);
     assert.ok(/<p class="src">[^]*?<a href="https:\/\/www\.genrank\.com\/ko-kr\//.test(main), `${p.path || '홈'} 출처 줄에 GenRank 링크가 없습니다`);
   }
-  for (const p of pages) assert.ok(p.html.includes('출처: GenRank.com'), `${p.path} 에 출처 표기가 없습니다`);
+  for (const p of pages.filter((x) => x.path !== 'seat/')) assert.ok(p.html.includes('출처: GenRank.com'), `${p.path} 에 출처 표기가 없습니다`);
 });
 
 test('GenRank 링크는 확인해 둔 주소 모양만 쓴다', () => {
@@ -321,7 +321,7 @@ test('주소로 쓰기에 위험한 slug는 페이지를 만들지 않는다', (
 test('자료가 없어도 계산기와 물어볼 질문은 나온다', () => {
   const empty = makeContext({ kca, press, data: null, site });
   const out = buildPages(empty);
-  assert.deepEqual(out.map((p) => p.path).sort(), ['', '404.html', 'about/', 'ask/', 'c/services-events-wedding/', 'r/'].sort());
+  assert.deepEqual(out.map((p) => p.path).sort(), ['', '404.html', 'about/', 'ask/', 'c/services-events-wedding/', 'r/', 'seat/'].sort());
   const home = out.find((p) => p.path === '').html;
   assert.ok(home.includes('id="calc"') && home.includes('data-ask="adjust"'));
   assert.ok(home.includes('이번 주 AI 답 자료를 아직 받지 못했습니다'));
@@ -415,7 +415,7 @@ test('시연 영상 화면은 영상, 장면마다 나오는 때와 자막, 무�
   assert.equal(v.thumbnailUrl, `${site.url}/demo-video/poster.jpg`);
   assert.equal(v.duration, 'PT91S');
   assert.equal(v.uploadDate, '2026-12-31');
-  for (const p of pages) assert.ok(p.html.includes(`href="${site.base}demo-video/"`), `${p.path || '홈'} 에서 영상으로 가는 길이 없습니다`);
+  for (const p of pages.filter((x) => x.path !== 'seat/')) assert.ok(p.html.includes(`href="${site.base}demo-video/"`), `${p.path || '홈'} 에서 영상으로 가는 길이 없습니다`);
 });
 
 test('시연 영상이 없으면 그 페이지도, 그리로 가는 링크도 만들지 않는다', () => {

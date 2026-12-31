@@ -5,6 +5,11 @@
 //   node scripts/fetch.mjs --force    같은 주라도 다시 계산합니다(저장해 둔 응답이 있으면 그것을 씁니다).
 //   node scripts/fetch.mjs --soft     키가 없거나 받지 못해도 오류로 끝내지 않습니다(자동 배포용).
 //
+// 언제 도는가
+//   .github/workflows/deploy.yml 이 매일 오전 6시 23분(cron '23 21 * * *', UTC)에 --soft 로 부릅니다.
+//   새 측정 주가 끝났으면 약 73번 조회해 바꾸고, 아니면 두 번만 묻고 저장해 둔 결과를 그대로 씁니다.
+//   받은 응답은 ETag와 함께 .cache/genrank/ 에 남겨, 같은 것을 다시 받지 않습니다.
+//
 // 키는 환경 변수 GENRANK_API_KEY 에서만 읽습니다. 파일, 화면, 기록 어디에도 쓰지 않습니다.
 //
 // 저장하는 것

@@ -91,18 +91,35 @@ export function daysBetween(from, to) {
   return Number.isNaN(a) || Number.isNaN(b) ? null : Math.round((b - a) / 86_400_000);
 }
 
+/** 초대에 답한 사람 수. taken은 답장마다 다른 표시를 이름으로 삼은 묶음입니다(src/lib/seat.mjs의 takeSeat). */
+export function satWords(taken = {}) {
+  const list = Object.values(taken);
+  return list.length ? `지금까지 답장 ${count(list.length)}통으로 ${count(list.reduce((sum, t) => sum + (Number(t?.n) || 0), 0))}명이 앉기로 했습니다.` : '아직 온 답장이 없습니다.';
+}
+
+/**
+ * '우리 집에 놓아 보기' 화면의 말. 의자를 n개까지 놓은 때입니다.
+ * 초대장의 의자(head가 있는 경우)에는 돈 이야기를 적지 않습니다.
+ * @param {{count: number, price?: number, head?: string, tag?: string}} pick
+ */
+export function roomWords(pick, n) {
+  if (pick.head) return { head: pick.head, sum: '', tag: pick.tag ?? '', alt: `방에 의자 ${count(pick.count)}개를 놓은 화면. ${pick.head}` };
+  return { head: `빈 의자 ${count(n)}개`, sum: won(n * pick.price), tag: won(pick.price), alt: `방에 빈 의자 ${count(pick.count)}개를 놓은 화면. ${won(pick.count * pick.price)}` };
+}
+
 /**
  * @param {{today:string, seen:{at:string, week?:string, answers?:number, pay?:number}|null, reply?:{side:string, n:number, known:boolean}|null,
  *   result?:object|null, wedding?:{weddingDate:string, daysBefore:number}|null, week?:string|null, told?:{answers:number, pay:number}|null,
- *   said?:{key:string, name:string, guarantee:number}|null}} args
+ *   said?:{key:string, name:string, guarantee:number}|null, seats?:object}} args
  *   seen은 지난번에 연 날과 그때 본 측정 주와 숫자, reply는 답장으로 받은 숫자, result는 저장해 둔 숫자로 한 계산,
- *   said는 고른 지역 묶음에서 AI가 말한 보증인원의 이번 주 가운데 값
+ *   said는 고른 지역 묶음에서 AI가 말한 보증인원의 이번 주 가운데 값, seats는 지금까지 받은 초대 답장
  */
-export function backLines({ today, seen, reply = null, result = null, wedding = null, week = null, told = null, said = null }) {
+export function backLines({ today, seen, reply = null, result = null, wedding = null, week = null, told = null, said = null, seats = {} }) {
   const lines = [];
   if (reply) lines.push(`${sideName(reply.side)} 하객 ${count(reply.n)}명이라는 답장을 넣었습니다. ${reply.known ? '나머지는 이 기기에 적어 둔 숫자입니다.' : '나머지는 예시 숫자이니 내 숫자로 바꾸세요.'}`);
   if (!seen?.at || seen.at === today) return lines;
   if (result && !reply) lines.push(result.emptySeats ? `지난번에 넣은 숫자로는 빈 의자 ${count(result.emptySeats)}개, ${won(result.emptyCost)}입니다.` : '지난번에 넣은 숫자로는 빈 의자가 없습니다.');
+  if (Object.keys(seats).length) lines.push(satWords(seats));
   const toWedding = daysBetween(today, wedding?.weddingDate);
   if (toWedding !== null && toWedding >= 0) {
     const left = toWedding - (Number(wedding.daysBefore) || 0);

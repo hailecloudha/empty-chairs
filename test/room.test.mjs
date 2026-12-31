@@ -2,7 +2,8 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AROUND_MAX, LIVING, LIVING_FITS, aroundMe, blended, chairFaces, deviceFacing, dropTimes, facing, headingOf, inLiving, livingSvg, livingWords, project, projectFace, turned } from '../src/lib/room.mjs';
+import { AROUND_MAX, LIVING, LIVING_FITS, aroundMe, blended, chairFaces, deviceFacing, drawnRoom, dropTimes, facing, headingOf, inLiving, livingSvg, livingWords, project, projectFace, turned } from '../src/lib/room.mjs';
+import { PALETTE } from '../src/lib/seatmap.mjs';
 
 const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} 와 ${b}`);
 const gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -98,4 +99,20 @@ test('의자 수를 바꾸면 놓인 의자는 그대로 두고, 더 놓을 의�
   assert.deepEqual(five, [1250, 1350, 9250, 9350, 9450]);
   assert.deepEqual(dropTimes(five, 2, 12000, { wait: 250, gap: 100 }), two, '줄이면 남는 의자는 치운다');
   assert.deepEqual(none, Array(5).fill(Infinity), '받은 목록을 고치지 않는다');
+});
+
+test('벽에 건 그림은 신랑 쪽과 신부 쪽 색의 반지 두 개다', () => {
+  // 흰 바탕에 색을 채운 동그라미 하나는 깃발처럼 보입니다.
+  const sides = [PALETTE.groom, PALETTE.bride];
+  const rings = drawnRoom(4).filter((f) => sides.includes(f.fill));
+  assert.deepEqual(rings.map((f) => f.fill), sides);
+  for (const { at } of rings) {
+    const [x, y] = [0, 1].map((k) => (Math.min(...at.map((q) => q[k])) + Math.max(...at.map((q) => q[k]))) / 2);
+    const far = at.map((q) => Math.hypot(q[0] - x, q[1] - y));
+    assert.ok(Math.min(...far) > 0.5 * Math.max(...far), '반지 가운데가 비어 있습니다');
+    assert.ok(far.some((d) => d < 0.9 * Math.max(...far)), '안쪽 테두리가 있습니다');
+  }
+  const svg = livingSvg(3);
+  for (const color of sides) assert.match(svg, new RegExp(`<circle [^>]*fill="none" stroke="${color}"`));
+  assert.doesNotMatch(svg, new RegExp(`<circle [^>]*fill="(${sides.join('|')})"`));
 });
