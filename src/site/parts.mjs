@@ -64,8 +64,11 @@ export function footer(ctx) {
 </div></footer>`;
 }
 
-/** 초대받은 사람이 보는 화면의 꼬리말. 계산이나 가격 이야기는 두지 않습니다. */
-const guestFooter = (ctx) => `<footer class="foot"><div class="wrap"><p>결혼을 준비하고 있다면 <a href="${href(ctx)}#invite">나도 이런 초대장 보내기</a></p></div></footer>`;
+/** 초대받은 사람이 보는 화면의 꼬리말. 계산이나 가격 이야기는 두지 않습니다. 출처는 어느 페이지에나 적습니다. */
+const guestFooter = (ctx) => `<footer class="foot"><div class="wrap">
+<p>결혼을 준비하고 있다면 <a href="${href(ctx)}#invite">나도 이런 초대장 보내기</a></p>
+<p>이 사이트가 쓰는 웨딩홀 자료의 <strong>출처: GenRank.com</strong></p>
+</div></footer>`;
 
 /**
  * 문서 틀. 페이지마다 제목·설명·공유 그림 주소를 따로 받습니다. guest는 초대받은 사람이 보는 화면입니다.

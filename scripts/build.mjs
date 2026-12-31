@@ -13,12 +13,12 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build as esbuild, transform } from 'esbuild';
-import subsetFont from 'subset-font';
 import { kcaFrom } from '../src/lib/kca.mjs';
 import { makeContext } from '../src/site/context.mjs';
 import { buildPages } from '../src/site/pages.mjs';
 import { renderOg } from '../src/og/og.mjs';
 import { demoDataset } from './demo-data.mjs';
+import { FONT_SOURCES, webFont } from './lib/fonts.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -46,13 +46,6 @@ async function put(rel, content) {
   await writeFile(file, content);
   return typeof content === 'string' ? Buffer.byteLength(content) : content.length;
 }
-
-const FONT_SOURCES = {
-  jua: 'node_modules/@expo-google-fonts/jua/400Regular/Jua_400Regular.ttf',
-  r: 'node_modules/@kfonts/nanum-square-round/src/NanumSquareRoundR.ttf',
-  b: 'node_modules/@kfonts/nanum-square-round/src/NanumSquareRoundB.ttf',
-  eb: 'node_modules/@kfonts/nanum-square-round/src/NanumSquareRoundEB.ttf',
-};
 
 // 화면에 나올 수 있는 글자만 남겨 글꼴 파일을 줄입니다.
 const ALWAYS = ' !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~'
@@ -116,7 +109,7 @@ async function main() {
   const fonts = {};
   for (const [key, rel] of Object.entries(FONT_SOURCES)) {
     const source = await readFile(path.join(root, rel));
-    const woff2 = await subsetFont(source, chars, { targetFormat: 'woff2' });
+    const woff2 = await webFont(source, chars);
     fonts[key] = { name: `${key === 'jua' ? 'jua' : `nsr-${key}`}.${hashOf(woff2)}.woff2`, bytes: woff2 };
   }
 

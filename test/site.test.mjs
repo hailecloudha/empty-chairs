@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { basisWords, gapWords } from '../src/lib/basis.mjs';
 import { emptyChairs, won } from '../src/lib/calc.mjs';
 import { kcaFrom } from '../src/lib/kca.mjs';
+import { siteProblems } from '../src/lib/live.mjs';
 import { makeContext } from '../src/site/context.mjs';
 import { buildPages } from '../src/site/pages.mjs';
 import { demoDataset } from '../scripts/demo-data.mjs';
@@ -82,7 +83,12 @@ test('자료가 나오는 페이지 본문에는 출처·측정 주·GenRank 링
     assert.ok(/<p class="src"><strong>출처: GenRank\.com<\/strong> <span class="nb">측정 주 <time datetime="\d{4}-\d{2}-\d{2}">/.test(main), `${p.path || '홈'} 본문에 출처와 측정 주가 없습니다`);
     assert.ok(/<p class="src">[^]*?<a href="https:\/\/www\.genrank\.com\/ko-kr\//.test(main), `${p.path || '홈'} 출처 줄에 GenRank 링크가 없습니다`);
   }
-  for (const p of pages.filter((x) => x.path !== 'seat/')) assert.ok(p.html.includes('출처: GenRank.com'), `${p.path} 에 출처 표기가 없습니다`);
+});
+
+test('배포한 뒤에 하는 검사(출처, 제목, 설명, 공유 그림, 대표 주소)를 만든 페이지에 먼저 해 본다', () => {
+  const opened = listed.map((p) => ({ url: `${site.url}/${p.path.split('/').map(encodeURIComponent).join('/')}`, status: 200, html: p.html }));
+  assert.deepEqual(siteProblems(opened), []);
+  for (const p of pages.filter((x) => x.raw)) assert.ok(p.html.includes('출처: GenRank.com'), `${p.path} 에 출처 표기가 없습니다`);
 });
 
 test('GenRank 링크는 확인해 둔 주소 모양만 쓴다', () => {
