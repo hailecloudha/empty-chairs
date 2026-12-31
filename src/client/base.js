@@ -51,13 +51,13 @@ export function bindRoom(btn, choicesOf, linkOf) {
   const label = $('[data-label]', btn);
   const name = label.textContent;
   btn.addEventListener('click', async () => {
-    // 아이폰은 누른 바로 그 순간에만 기울기 센서를 켜도 되는지 물을 수 있습니다.
-    if (matchMedia('(pointer: coarse)').matches) window.DeviceOrientationEvent?.requestPermission?.().catch(() => {});
+    // 아이폰은 누른 바로 그 순간에만 기울기 센서를 켜도 되는지 물을 수 있습니다. 답이 오면 room.js가 카메라를 묻습니다.
+    const tilt = matchMedia('(pointer: coarse)').matches ? window.DeviceOrientationEvent?.requestPermission?.().catch(() => {}) : undefined;
     btn.disabled = true;
     label.textContent = '의자를 옮기는 중';
     try {
       const { openRoom } = await import(`${config.base}${config.room}`);
-      openRoom({ choices: choicesOf(), link: linkOf(), site: config.url.replace(/^https?:\/\//, ''), calm: calm(), back: btn });
+      openRoom({ choices: choicesOf(), link: linkOf(), site: config.url.replace(/^https?:\/\//, ''), calm: calm(), tilt, back: btn });
       label.textContent = name;
     } catch {
       label.textContent = '불러오지 못했습니다. 다시 누르기';

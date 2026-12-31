@@ -97,6 +97,9 @@ export function satWords(taken = {}) {
   return list.length ? `지금까지 답장 ${count(list.length)}통으로 ${count(list.reduce((sum, t) => sum + (Number(t?.n) || 0), 0))}명이 앉기로 했습니다.` : '아직 온 답장이 없습니다.';
 }
 
+/** 카카오톡, 네이버, 인스타그램, 페이스북 앱 안에서 열린 화면인지. 이런 화면에서는 카메라가 막히기도 합니다. */
+export const inApp = (agent) => /KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FB_IAB|; wv\)/i.test(agent);
+
 /**
  * '우리 집에 놓아 보기' 화면의 말. 의자를 n개까지 놓은 때입니다.
  * 초대장의 의자(head가 있는 경우)에는 돈 이야기를 적지 않습니다.

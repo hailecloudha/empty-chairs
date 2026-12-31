@@ -3,7 +3,7 @@
 // 카메라가 없거나 허락하지 않으면 그림 방에 놓고, 기울기 센서가 없으면 손가락이나 마우스, 화살표 키로 둘러봅니다.
 
 import { won } from '../lib/calc.mjs';
-import { roomWords } from '../lib/words.mjs';
+import { inApp, roomWords } from '../lib/words.mjs';
 import { qrSvg } from '../lib/qr.mjs';
 import { AROUND_MAX, INKS, aroundMe, blended, chairFaces, deviceFacing, drawnRoom, dropTimes, facing, headingOf, project, projectFace, turned } from '../lib/room.mjs';
 
@@ -11,6 +11,8 @@ const EYE = 1.5;
 // 의자 하나가 떨어져 자리를 잡는 시간과, 그 위에 한 명 식대가 떠 있는 시간(밀리초)
 const FALL = 420;
 const TAG = 900;
+// 기울기를 묻는 창에 답이 없으면 이만큼(밀리초)만 기다리고 카메라를 묻습니다.
+const TILT_WAIT = 8000;
 // 휴대폰 뒤쪽 카메라의 긴 쪽 화각은 대개 65도 안팎입니다.
 const HALF_VIEW = Math.tan((33 * Math.PI) / 180);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -25,6 +27,7 @@ const WORDS = {
   camera: '휴대폰을 천천히 돌려 둘러보세요.',
   drag: '화면을 밀어 둘러보세요.',
   noCamera: '카메라를 켜지 못해 그림 방에 놓았습니다. 화면을 밀어 둘러보세요.',
+  noCameraInApp: '카메라를 켜지 못해 그림 방에 놓았습니다. 크롬이나 사파리로 열면 내 방에 놓아 볼 수 있습니다.',
   desk: '마우스로 밀거나 화살표 키를 눌러 둘러보세요. 휴대폰으로 열면 카메라로 내 방에 놓아 볼 수 있습니다.',
   scan: '휴대폰으로 찍어 열면 카메라가 비추는 내 방에 놓입니다.',
 };
@@ -33,9 +36,9 @@ const WORDS = {
  * @param {{choices:{label?:string, count:number, price?:number, head?:string, tag?:string}[], link:string, site:string, calm:boolean, back?:HTMLElement}} opts
  *   choices 번갈아 놓아 볼 경우들(이름, 빈 의자 수, 한 명 식대). 하나면 고르는 단추를 두지 않습니다.
  *           초대장에서 열면 식대 대신 head(위에 적을 말)와 tag(의자가 놓일 때 떠오르는 말)를 줍니다.
- *   link 같은 화면을 휴대폰에서 열 주소(컴퓨터에서 QR 코드로 보여 줍니다), site 사진 아래에 적을 주소, calm 움직임을 줄여 달라고 설정한 기기인지, back 닫은 뒤 초점을 돌려줄 단추
+ *   link 같은 화면을 휴대폰에서 열 주소(컴퓨터에서 QR 코드로 보여 줍니다), site 사진 아래에 적을 주소, calm 움직임을 줄여 달라고 설정한 기기인지, tilt 아이폰에서 기울기를 물은 답(Promise), back 닫은 뒤 초점을 돌려줄 단추
  */
-export function openRoom({ choices, link, site, calm, back }) {
+export function openRoom({ choices, link, site, calm, tilt, back }) {
   // 의자를 놓는 차례는 수가 달라도 같아서, 가장 많은 경우의 자리를 잡아 두고 앞에서부터 필요한 만큼 놓습니다.
   const most = Math.max(...choices.map((c) => c.count));
   const spots = aroundMe(most).map((s, i) => ({ ...s, i })).sort((a, b) => b.r - a.r);
@@ -283,6 +286,11 @@ export function openRoom({ choices, link, site, calm, back }) {
 
   /* ----- 카메라 ----- */
 
+  function cameraOff() {
+    for (const t of stream?.getTracks() ?? []) t.stop();
+    stream = null;
+  }
+
   async function start() {
     choose(pick, true);
     raf = requestAnimationFrame(frame);
@@ -293,6 +301,9 @@ export function openRoom({ choices, link, site, calm, back }) {
     }
     tell(WORDS.ask);
     try {
+      // 허락을 묻는 창이 겹쳐 뜨지 않게 기울기를 물은 다음에 카메라를 묻습니다.
+      await Promise.race([tilt, new Promise((go) => { setTimeout(go, TILT_WAIT); })]);
+      if (!box.open) return;
       const got = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
       if (!box.open) { for (const t of got.getTracks()) t.stop(); return; }
       stream = got;
@@ -304,9 +315,10 @@ export function openRoom({ choices, link, site, calm, back }) {
       // 센서 값이 조금 늦게 들어오는 기기가 있어 한 번 더 봅니다.
       setTimeout(() => { if (gyro) guide(WORDS.camera); }, 900);
     } catch {
+      cameraOff();
       if (!box.open) return;
       mode = 'drawn';
-      guide(WORDS.noCamera);
+      guide(inApp(navigator.userAgent) ? WORDS.noCameraInApp : WORDS.noCamera);
     }
   }
 
@@ -363,13 +375,14 @@ export function openRoom({ choices, link, site, calm, back }) {
   });
   again.addEventListener('click', () => choose(pick, true));
   close.addEventListener('click', () => box.close());
-  const onHide = () => { if (document.hidden) box.close(); };
+  // 다른 앱으로 넘어가면 카메라를 끄고 닫습니다. 카메라를 묻는 동안에는 그 창이 화면을 가릴 수 있어 그대로 둡니다.
+  const onHide = () => { if (document.hidden && mode) box.close(); };
   document.addEventListener('visibilitychange', onHide);
   box.addEventListener('close', () => {
     cancelAnimationFrame(raf);
     window.removeEventListener('deviceorientation', onTilt);
     document.removeEventListener('visibilitychange', onHide);
-    for (const t of stream?.getTracks() ?? []) t.stop();
+    cameraOff();
     box.remove();
     back?.focus({ preventScroll: true });
   });

@@ -316,6 +316,37 @@ async function main() {
         await expect('카메라를 켜지 못하면 알리고 그림 방에 의자를 놓는다', `${text('.room-say')} + ' / ' + ${text('.room-head')}`, /카메라를 켜지 못해 그림 방에 놓았습니다.*빈 의자 20개.*1,200,000원/);
         await click('.room-x');
         await sleep(250);
+
+        // 실제 휴대폰에서만 생기는 일을 흉내 냅니다. 허락을 묻는 창은 하나씩 뜨고, 그동안 화면이 가려져도 닫히지 않아야 합니다.
+        const rooms = `document.querySelectorAll('.room').length`;
+        const cameraOff = `window.__stream.getTracks().every((t) => t.readyState === 'ended')`;
+        const hide = `(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); return true; })()`;
+        const watchCamera = `const get = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); window.asked = 0; navigator.mediaDevices.getUserMedia = async (c) => { window.asked += 1; return (window.__stream = await get(c)); };`;
+        const refuse = `navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('', 'NotAllowedError'));`;
+        const enter = async (setup, ms = 800) => { await open(known); await js(`(() => { ${setup} return true; })()`); await click('[data-room]'); await sleep(ms); };
+        await enter(`${watchCamera} DeviceOrientationEvent.requestPermission = () => new Promise((ok) => { window.allowTilt = () => ok('granted'); });`);
+        const early = await js('window.asked');
+        await js('window.allowTilt(); true');
+        await sleep(600);
+        await expect('아이폰에서는 기울기를 물은 다음에 카메라를 묻는다', `'${early} ' + window.asked`, '0 1');
+        await js(hide);
+        await sleep(250);
+        await expect('다른 앱으로 넘어가면 카메라를 끄고 닫는다', `${rooms} + ' ' + ${cameraOff}`, '0 true');
+        await enter(`${watchCamera} DeviceOrientationEvent.requestPermission = () => new Promise(() => {}); const later = window.setTimeout; window.setTimeout = (f, ms, ...a) => later(f, ms / 20, ...a);`, 1200);
+        await expect('기울기 물음에 답이 없으면 카메라라도 묻는다', 'window.asked', 1);
+        await enter(`navigator.mediaDevices.getUserMedia = () => new Promise(() => {});`);
+        await js(hide);
+        await sleep(250);
+        await expect('허락을 묻는 창에 화면이 가려져도 닫지 않는다', rooms, 1);
+        await enter(`${watchCamera} HTMLMediaElement.prototype.play = () => Promise.reject(new DOMException('', 'NotAllowedError'));`);
+        await expect('카메라 화면을 틀지 못하면 카메라를 끄고 그림 방에 놓는다', `${cameraOff} + ' ' + ${text('.room-say')}`, /^true 카메라를 켜지 못해 그림 방에 놓았습니다/);
+        await size(360, 640);
+        await enter(`${refuse} Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Mozilla/5.0 (Linux; Android 14; SM-S918N; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/130.0.0.0 Mobile Safari/537.36;KAKAOTALK 2410440' });`);
+        await expect('카카오톡 안에서 카메라가 막히면 크롬이나 사파리로 열라고 한다', text('.room-say'), /그림 방에 놓았습니다.*크롬이나 사파리로 열면/);
+        await expect('긴 안내가 떠도 단추가 화면 안에 있다', `[...document.querySelectorAll('.room button')].filter((b) => { const r = b.getBoundingClientRect(); return r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth; }).length`, 0);
+        await size(390, 844);
+        await click('.room-x');
+        await sleep(250);
         await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
         await open(known);
 
@@ -393,10 +424,21 @@ async function main() {
         await sameCode('초대장에서 여는 QR 코드에는 초대장 주소가 들어 있다');
         await click('.room-x');
         await sleep(250);
+        // 보내기 창도 복사도 막힌 앱 안에서는 보낼 글을 그대로 보여 줍니다.
+        const byHand = `document.querySelector('.by-hand')?.value ?? ''`;
+        await js(`(() => { Object.defineProperty(navigator, 'share', { configurable: true, value: undefined }); Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('막힘')) } }); document.execCommand = () => false; return true; })()`);
+        await click('[data-act="sit"]');
+        await sleep(250);
+        await expect('복사도 막히면 답장할 글과 주소를 그대로 보여 준다', byHand, /^앉을게요! 2명 갈게요[^]*https?:\/\/\S+sit=2/);
+        await expect('그 글을 길게 눌러 복사하라고 한다', text('main'), /아래 글을 길게 눌러 복사/);
+        await expect('보내지 못했으면 아직 앉은 것으로 치지 않는다', text('h1'), '자리를 2개 맡아 두었어요');
+        await expect('보여 준 글도 사이트 글꼴이고 16px보다 작지 않다', `(() => { const [a, b] = ['.by-hand', 'main'].map((q) => getComputedStyle(document.querySelector(q))); return a.fontFamily === b.fontFamily && parseFloat(a.fontSize) >= 16; })()`, true);
+        await expect('보여 준 글이 옆으로 넘치지 않는다', `document.documentElement.scrollWidth <= innerWidth`, true);
         await js(catchShare);
         await click('[data-act="decline"]');
         await sleep(150);
         await expect('못 온다는 답장도 보낼 수 있다', 'window.sent', /이번엔 가기 어려워요/);
+        await expect('보내고 나면 보여 준 글을 치운다', byHand, '');
         await click('[data-act="sit"]');
         await sleep(200);
         await expect('앉겠다는 답장을 보낸다', 'window.sent', /^앉을게요! 2명 갈게요/);

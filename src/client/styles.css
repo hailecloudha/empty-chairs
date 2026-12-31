@@ -345,6 +345,7 @@ html:not(.js) .dock { display: none; }
 .btn-line { background: var(--sheet); color: var(--ink); }
 .btn-line:hover { background: var(--paper-2); color: var(--ink); }
 .link-btn { justify-self: start; background: none; border: 0; padding: 0.4rem 0; color: var(--rose); text-decoration: underline; cursor: pointer; }
+.by-hand { display: block; width: 100%; margin-block: 0.6rem; padding: 0.8rem 1rem; font: inherit; color: inherit; background: var(--sheet); border: 2px solid var(--line-2); border-radius: 14px; resize: vertical; }
 .status { min-height: 1.7em; margin-top: 0.6rem; font-weight: 700; color: var(--leaf); }
 .remind { margin-top: 1.25rem; padding-top: 1.25rem; border-top: 2px dashed var(--line); max-width: 48rem; }
 .remind-h { font-weight: 800; }

@@ -27,19 +27,30 @@ export async function copy(text) {
   }
 }
 
+/** 복사도 막힌 앱 안에서는 보낼 글을 안내 글 아래에 그대로 보여 줍니다. 글이 없으면 보여 준 것을 치웁니다. */
+function byHand(text, status) {
+  status?.parentNode.querySelector('.by-hand')?.remove();
+  if (!status || !text) return;
+  const box = Object.assign(document.createElement('textarea'), { className: 'by-hand', value: text, readOnly: true, rows: 5 });
+  box.setAttribute('aria-label', '보낼 글');
+  status.after(box);
+}
+
 /** 보내기 창을 띄우고, 보내기 창이 없는 브라우저에서는 글을 복사합니다. 보냈거나 복사했으면 true입니다. */
 export async function send(text, copied, status) {
   if (navigator.share) {
     try {
       await navigator.share({ title: document.title, text });
       tell('보냈습니다.', status);
+      byHand('', status);
       return true;
     } catch (err) {
       if (err?.name === 'AbortError') return false;
     }
   }
   const ok = await copy(text);
-  tell(ok ? copied : '복사하지 못했습니다. 주소창의 주소를 직접 복사해 주세요.', status);
+  tell(ok ? copied : '복사가 막혀 있습니다. 아래 글을 길게 눌러 복사한 뒤 대화창에 붙여 넣어 주세요.', status);
+  byHand(ok ? '' : text, status);
   return ok;
 }
 

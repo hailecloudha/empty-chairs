@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyChairs } from '../src/lib/calc.mjs';
-import { resultWords, ASKS, askLive, asksText, askText, backLines, daysBetween, replyText, roomWords, shareText, icsFor, moneyEm, showNote, showStart } from '../src/lib/words.mjs';
+import { resultWords, ASKS, askLive, asksText, askText, backLines, daysBetween, replyText, inApp, roomWords, shareText, icsFor, moneyEm, showNote, showStart } from '../src/lib/words.mjs';
 
 const base = { bride: 80, groom: 70, guarantee: 200, mealPrice: 60000 };
 const words = (input) => resultWords(emptyChairs(input));
@@ -185,4 +185,20 @@ test('다시 온 사람에게 AI가 말한 보증인원이 그사이 어떻게 �
   assert.match(lines('seoul', '서울', 250), /AI가 말한 서울 예식장의 보증인원 가운데 값은 235명에서 250명으로 바뀌었습니다\./);
   assert.match(lines('metro', '부산 등 광역시', 200), /AI가 말한 부산 등 광역시 예식장의 보증인원 가운데 값은 그대로 200명입니다\./);
   assert.ok(!lines('other', '그 밖의 지역', 200).includes('가운데 값'), '지난번 값을 모르면 말하지 않는다');
+});
+
+test('카카오톡, 네이버, 인스타그램 앱 안에서 열린 화면을 알아본다', () => {
+  const inside = [
+    'Mozilla/5.0 (Linux; Android 14; SM-S918N Build/UP1A.231005.007; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/130.0.0.0 Mobile Safari/537.36;KAKAOTALK 2410440',
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 KAKAOTALK 10.8.5',
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/605.1 NAVER(inapp; search; 2000; 12.8.4; 15PRO)',
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/21F90 Instagram 330.0.0.40.92 (iPhone16,1; iOS 17_5; ko_KR)',
+  ];
+  const outside = [
+    'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36',
+    'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/27.0 Chrome/125.0.0.0 Mobile Safari/537.36',
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+  ];
+  assert.deepEqual(inside.map(inApp), inside.map(() => true));
+  assert.deepEqual(outside.map(inApp), outside.map(() => false));
 });
