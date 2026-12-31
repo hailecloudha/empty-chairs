@@ -19,13 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-This licence covers the code in this repository. The data it reads is not
-covered by it:
-- AI answer data comes from GenRank.com through its API and stays under
-  GenRank.com's terms (credit "출처: GenRank.com"; no redistribution of the
-  index as a whole or in substantial part).
-- Price medians and survey figures come from the Korea Consumer Agency
-  (한국소비자원). See data/kca/SOURCE.md.
-- Fonts are subset copies of Jua and NanumSquareRound, both under the SIL Open
-  Font License 1.1.
