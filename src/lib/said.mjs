@@ -23,6 +23,49 @@ export function mergeSaid(said = []) {
   return { g: low(g), gMax: high(g), p: low(p), pMax: high(said.filter((s) => s.price?.length).map(topOf)), wide: high(g) > low(g) * 2 };
 }
 
+/** 가운데 값. 짝수 개면 가운데 두 값의 평균입니다. */
+export function median(list = []) {
+  const sorted = [...list].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  if (!sorted.length) return 0;
+  return sorted.length % 2 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+}
+
+/**
+ * AI가 숫자를 말한 예식장을 지역 묶음별로 모읍니다. 한 예식장은 AI마다 숫자가 달라도 가장 낮은 숫자 하나로 세고,
+ * 보증인원이 두 배 넘게 갈린 곳은 보증인원에서 뺍니다.
+ * @param {Iterable<{said: {question: string, guarantee: number[], price: number[]}[]}>} halls hallIndex가 모은 예식장
+ * @param {(question: string) => string|null} groupOf 질문이 묻는 지역의 묶음. 전국 질문이면 null
+ * @returns {Record<string, {guarantee: number[], mealPrice: number[]}>} 작은 숫자부터. national은 모든 예식장
+ */
+export function saidLists(halls, groupOf) {
+  const lists = {};
+  const add = (group, said) => {
+    const m = mergeSaid(said);
+    if (!m) return;
+    const row = (lists[group] ??= { guarantee: [], mealPrice: [] });
+    if (m.g && !m.wide) row.guarantee.push(m.g);
+    if (m.p) row.mealPrice.push(m.p);
+  };
+  for (const { said = [] } of halls) {
+    add('national', said);
+    for (const [group, list] of Map.groupBy(said, (s) => groupOf(s.question))) if (group) add(group, list);
+  }
+  for (const row of Object.values(lists)) for (const list of Object.values(row)) list.sort((x, y) => x - y);
+  return lists;
+}
+
+/**
+ * 묶음마다 보증인원과 식대의 가운데 값.
+ * @returns {Record<string, {guarantee: number, halls: number, mealPrice: number, priced: number}>}
+ *   halls와 priced는 가운데 값을 낸 예식장 수
+ */
+export function saidByGroup(halls, groupOf) {
+  return Object.fromEntries(Object.entries(saidLists(halls, groupOf)).map(([group, { guarantee, mealPrice }]) => [group, {
+    guarantee: median(guarantee), halls: guarantee.length, mealPrice: median(mealPrice), priced: mealPrice.length,
+  }]));
+}
+
 function range(list, unit) {
   const lo = low(list);
   const hi = high(list);

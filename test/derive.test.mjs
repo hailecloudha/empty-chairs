@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { deriveQuestion, onlyShown, recentWeeks, weekRecord, tally, hallIndex, looksLikeVenue, isVenueQuestion } from '../src/lib/derive.mjs';
+import { deriveQuestion, groupLookup, onlyShown, recentWeeks, weekRecord, tally, hallIndex, looksLikeVenue, isVenueQuestion } from '../src/lib/derive.mjs';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/question-results.json', import.meta.url), 'utf8'));
 const places = new Set(['관악', '구로', '구로구', '강남']);
@@ -87,6 +87,18 @@ test('주별 기록에는 깃발과, 덜 와도 낸다고 알려 준 문장만 �
   }
 });
 
+test('주별 기록에는 지역 묶음마다 AI가 말한 숫자의 가운데 값과 예식장 수만 남긴다', () => {
+  const raw = structuredClone(fixture);
+  raw.question.slug = 'halls--seoul-guro';
+  raw.responses[1].response_text = '- **가나웨딩홀**: 최소 보증인원 200명, 식대는 1인 5만 5천 원입니다.\n- **다라컨벤션**: 역에서 가깝습니다.';
+  const q = deriveQuestion(raw, { placeNames: places });
+  const rec = weekRecord([q], (question) => (question === 'halls--seoul-guro' ? 'seoul' : null));
+  const row = { guarantee: 200, halls: 1, mealPrice: 55000, priced: 1 };
+  assert.deepEqual(rec.said, { national: row, seoul: row });
+  const json = JSON.stringify(rec);
+  assert.ok(!json.includes('gana-wedding') && !json.includes('가나웨딩홀'), '예식장 이름은 남기지 않는다');
+});
+
 test('최근 4주의 기록을 더한다', () => {
   const answer = (model_id, on = {}) => ({ model_id, status: 'ok', flags: { guarantee: false, pay: false, adjust: false, sides: false, tickets: false, mealAmount: false, ...on } });
   const week = (week_start, ...list) => ({ week_start, questions: { q: list } });
@@ -107,6 +119,21 @@ test('최근 4주의 기록을 더한다', () => {
   assert.equal(r.models.get('a').answers, 2);
   assert.equal(r.models.get('b').answers, 1);
   assert.equal(recentWeeks([]), null);
+});
+
+test('네 주를 질문별로도 더하고, 주마다 AI가 말한 숫자의 가운데 값을 함께 넘긴다', () => {
+  const answer = (on = {}) => ({ model_id: 'a', status: 'ok', flags: { guarantee: false, pay: false, adjust: false, sides: false, tickets: false, mealAmount: false, ...on } });
+  const said = { seoul: { guarantee: 250, halls: 21, mealPrice: 88500, priced: 38 } };
+  const r = recentWeeks([
+    { week_start: '2026-12-20', questions: { q1: [answer({ pay: true }), answer()], q2: [answer()] } },
+    { week_start: '2026-12-27', said, questions: { q1: [answer()], q2: [answer({ guarantee: true })] } },
+  ]);
+  assert.equal(r.questions.get('q1').answers, 3);
+  assert.equal(r.questions.get('q1').flags.pay, 1);
+  assert.equal(r.questions.get('q2').flags.pay, 0);
+  assert.equal(r.questions.get('q2').flags.guarantee, 1);
+  assert.equal(r.weeks[0].said, null, '옛 기록에는 가운데 값이 없다');
+  assert.deepEqual(r.weeks[1].said, said);
 });
 
 test('여러 질문에 나온 홀을 한데 모은다', () => {
@@ -150,4 +177,12 @@ test('화면에 싣는 예식장만 저장하고, 모두 몇 곳이었는지는 
   assert.equal(again.hall_count, 4, '지난 자료를 이어 쓸 때도 처음 센 수를 지킨다');
   const [c, d] = onlyShown([{ ...b, hall_count: undefined, halls: [hall('나'), hall('마')] }, { slug: 'q3', answers: [], halls: [hall('마'), hall('나')] }], 1);
   assert.deepEqual([c, d].map((q) => q.halls.length), [2, 2], '한 질문에서 앞에 든 곳은 다른 질문에서도 남긴다');
+});
+
+test('질문 이름으로 그 지역의 묶음을 찾고, 전국 질문이면 없다고 한다', () => {
+  const groupOf = groupLookup([{ group: 'seoul', question: { slug: 'halls--seoul-guro' } }, { group: 'metro', question: { slug: 'halls--busan' } }]);
+  assert.equal(groupOf('halls--seoul-guro'), 'seoul');
+  assert.equal(groupOf('halls--busan'), 'metro');
+  assert.equal(groupOf('halls'), null);
+  assert.equal(groupLookup()('halls'), null);
 });

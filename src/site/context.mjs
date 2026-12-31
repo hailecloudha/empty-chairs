@@ -1,8 +1,10 @@
 // 페이지를 만들 때 함께 넘기는 값(ctx)을 한곳에서 만듭니다. 빌드와 시험이 같이 씁니다.
 
-import { hallIndex, recentWeeks, TOP_HALLS, weekRecord } from '../lib/derive.mjs';
+import { ENOUGH, groupNumbers, widestGap } from '../lib/basis.mjs';
 import { LEAF } from '../lib/collect.mjs';
-import { mergeSaid } from '../lib/said.mjs';
+import { groupLookup, hallIndex, recentWeeks, TOP_HALLS, weekRecord } from '../lib/derive.mjs';
+import { defaultsFor } from '../lib/kca.mjs';
+import { saidByGroup, saidLists } from '../lib/said.mjs';
 import { pickHalls } from './pages.mjs';
 
 // 한 페이지에 싣는 이름 수와 홀 페이지 수의 한도.
@@ -47,7 +49,22 @@ export function makeContext({ kca, press, data, site = {}, demo = false, assets,
   const halls = clean ? pickHalls(clean, index, LIMITS).filter((h) => isSafeSegment(h.slug)) : [];
   const names = new Map((clean?.models ?? []).map((m) => [m.model_id, m.name]));
   const asked = clean ? [...clean.questions, ...clean.regions.map((r) => r.question)] : [];
-  const records = weeks.some((w) => w.week_start === clean?.week_start) ? weeks : [...weeks, { ...weekRecord(asked), week_start: clean?.week_start }];
+  const groupOf = groupLookup(clean?.regions);
+  const records = weeks.some((w) => w.week_start === clean?.week_start) ? weeks : [...weeks, { ...weekRecord(asked, groupOf), week_start: clean?.week_start }];
+
+  // 지역 묶음마다 AI가 말한 숫자의 가운데 값과 소비자원이 조사한 중간값을 나란히 둡니다. 계산은 AI가 말한 숫자로 시작합니다.
+  const groups = groupNumbers(Object.fromEntries(Object.keys(kca.groups).map((key) => [key, defaultsFor(key, kca)])), saidByGroup(index.values(), groupOf));
+  const startOf = (group) => {
+    const n = groups[group] ?? groups.national;
+    const basis = n.ai ? 'ai' : 'kca';
+    return { basis, guarantee: n[basis].guarantee, mealPrice: n[basis].mealPrice };
+  };
+  const widest = widestGap(groups);
+  const recent = clean ? recentWeeks(records) : null;
+  // 주마다 AI가 말한 보증인원의 가운데 값. 오래된 주부터입니다.
+  for (const [key, n] of Object.entries(groups)) {
+    n.history = (recent?.weeks ?? []).map((w) => w.said?.[key]).filter((s) => s?.halls >= ENOUGH).map((s) => s.guarantee);
+  }
 
   // 이름이 같은 홀이 둘 이상이면(전국 질문과 지역 질문에 따로 잡힌 경우 등) 제목에 지역 이름을 붙여 구분합니다.
   const nameCount = new Map();
@@ -77,13 +94,17 @@ export function makeContext({ kca, press, data, site = {}, demo = false, assets,
     assets: assets ?? { css: 'assets/styles.css', app: 'assets/app.js', room: 'assets/room.js', fontDisplay: 'assets/fonts/jua.woff2', fontBody: 'assets/fonts/nsr-r.woff2' },
     limits: LIMITS,
     halls,
-    // AI가 보증인원을 숫자로 말한 예식장마다 그 숫자 하나씩. 하객 수와 견주는 데 씁니다.
-    guarantees: [...index.values()].map((h) => mergeSaid(h.said)).filter((m) => m?.g && !m.wide).map((m) => m.g).sort((a, b) => a - b),
+    groups,
+    startOf,
+    // AI가 말한 보증인원이 조사보다 가장 많이 높은 묶음과 그 차이. 없으면 null
+    widest,
+    // 묶음마다 AI가 말한 보증인원의 목록(작은 것부터). 예식장마다 숫자 하나이고, 하객 수와 견주는 데 씁니다.
+    guarantees: Object.fromEntries(Object.entries(saidLists(index.values(), groupOf)).map(([key, row]) => [key, row.guarantee])),
     saidHalls: [...index.values()].filter((h) => h.said?.length),
     hallPages: new Set(halls.map((h) => h.slug)),
     hallLabels,
     // 최근 4주의 집계. 자료가 없으면 null
-    recent: clean ? recentWeeks(records) : null,
+    recent,
     modelName: (id) => names.get(id) ?? id,
     staleDays: Number.isFinite(generated) ? Math.floor((now - generated) / 86_400_000) : null,
   };

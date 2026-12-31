@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeSaid, figureWords, saidWords, differs, hallWords, fitRows, fitWords } from '../src/lib/said.mjs';
+import { differs, figureWords, fitRows, fitWords, hallWords, median, mergeSaid, saidByGroup, saidWords } from '../src/lib/said.mjs';
 import { emptyChairs, DEFAULT_STATE } from '../src/lib/calc.mjs';
 import { toldWords, askAgain } from '../src/lib/words.mjs';
 
@@ -96,4 +96,28 @@ test('AI에게 다시 물을 질문에 지역과 내 하객 수가 들어간다'
   assert.match(q, /^서울특별시 마포구 웨딩홀을 추천해 줘\. 올 하객은 180명쯤이야\./);
   assert.match(q, /줄일 수 있는지.*합쳐 세는지.*남은 식권/);
   assert.match(askAgain(emptyChairs({ ...state, groom: 0, bride: 0 })), /^우리 지역.*아직 몰라/);
+});
+
+test('가운데 값은 짝수 개면 가운데 두 값의 사이다', () => {
+  assert.equal(median([300, 100, 200]), 200);
+  assert.equal(median([150, 250, 200, 300]), 225);
+  assert.equal(median([]), 0);
+});
+
+test('AI가 말한 보증인원과 식대의 가운데 값을 지역 묶음마다 낸다', () => {
+  const says = (question, guarantee, price = []) => ({ model_id: 'm', question, guarantee, price });
+  const groups = { 'halls--seoul-mapo': 'seoul', 'halls--busan': 'metro' };
+  const out = saidByGroup([
+    { slug: 'a', said: [says('halls--seoul-mapo', [250], [80000]), says('halls', [220])] },
+    { slug: 'b', said: [says('halls--seoul-mapo', [300, 350])] },
+    { slug: 'c', said: [says('halls--seoul-mapo', [30, 200], [90000])] }, // 보증인원이 두 배 넘게 갈리면 보증인원에서만 뺍니다.
+    { slug: 'd', said: [says('halls--busan', [150], [50000])] },
+    { slug: 'e', said: [says('halls', [100], [40000])] },
+    { slug: 'f', said: [] },
+  ], (question) => groups[question] ?? null);
+  assert.deepEqual(out.seoul, { guarantee: 275, halls: 2, mealPrice: 85000, priced: 2 });
+  assert.deepEqual(out.metro, { guarantee: 150, halls: 1, mealPrice: 50000, priced: 1 });
+  // 전국은 어느 질문에서 나왔든 예식장마다 가장 낮은 숫자 하나로 셉니다.
+  assert.deepEqual(out.national, { guarantee: 185, halls: 4, mealPrice: 65000, priced: 4 });
+  assert.deepEqual(Object.keys(out).sort(), ['metro', 'national', 'seoul']);
 });

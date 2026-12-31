@@ -1,11 +1,13 @@
 // 브라우저에서 도는 부분: 계산기, 전화해서 적어 두는 표, 질문 복사·보내기, 달력 파일.
 // 숫자는 이 기기(localStorage)에만 저장하고 서버로 보내지 않습니다.
 
+import { countedWords, gapWords, startWords } from '../lib/basis.mjs';
 import { emptyChairs, parseState, toQuery, won, clean } from '../lib/calc.mjs';
+import { fitDots, gapFigures, gapNote, moreWords, roomChoices } from '../lib/gap.mjs';
 import { seatPlan, seatSvg } from '../lib/seatmap.mjs';
 import { procession, emptySoFar } from '../lib/procession.mjs';
 import { livingSvg, livingWords } from '../lib/room.mjs';
-import { figureWords, fitWords, hallWords, leavesEmpty, mergeSaid } from '../lib/said.mjs';
+import { figureWords, fitWords, hallWords, mergeSaid } from '../lib/said.mjs';
 import { resultWords, asksText, askAgain, askLive, askText, backLines, replyText, shareText, sideName, icsFor, moneyEm, showNote, showStart, toldWords } from '../lib/words.mjs';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -58,6 +60,10 @@ const form = $('#calc');
 const sheet = $('#result');
 let state = null;
 const listeners = [];
+const groupOf = (key) => config.groups?.[key] ?? null;
+// 보증인원과 식대를 어디서 가져왔는지: 지역 묶음과, AI가 말한 숫자(ai)인지 소비자원 조사(kca)인지.
+// 한 예식장의 숫자로 시작한 페이지에서는 basis가 빈 글입니다. wanted는 사용자가 마지막으로 고른 쪽입니다.
+const start = { group: form?.dataset.group ?? '', basis: form?.dataset.basis ?? '', wanted: form?.dataset.basis || 'kca' };
 
 function readForm() {
   const f = form.elements;
@@ -84,6 +90,12 @@ function writeForm(s) {
   f.kidPrice.value = comma(s.kidPrice);
   f.kidsSeparate.checked = Boolean(s.kidsSeparate);
   if (s.kids > 0 || s.kidsSeparate) $('.kids', form).open = true;
+  f.group.value = start.group;
+  const ai = $('input[name="basis"][value="ai"]', form);
+  if (ai) {
+    ai.disabled = !groupOf(start.group)?.ai;
+    f.basis.value = start.basis;
+  }
 }
 
 function out(name, root = document) {
@@ -114,6 +126,15 @@ function render(announce = true) {
   unit.textContent = `그림에서는 의자 하나가 ${plan.unit}명입니다.`;
   const list = out('whatif');
   list.replaceChildren(...w.whatif.map((s) => Object.assign(document.createElement('li'), { textContent: s })));
+  const from = out('from');
+  const first = JSON.parse(form.dataset.defaults);
+  const untouched = start.group === form.dataset.group && start.basis === form.dataset.basis && state.guarantee === first.guarantee && state.mealPrice === first.mealPrice;
+  const counted = countedWords(state, start.basis || 'kca', groupOf(start.group), config.kcaMonth);
+  // 저장해 둔 가운데 값이 새 측정 주에 바뀌었으면, 지금의 가운데 값도 직접 넣은 숫자도 아닙니다.
+  const kept = start.kept && counted.startsWith('직접') && state.guarantee === start.kept.guarantee && state.mealPrice === start.kept.mealPrice;
+  from.textContent = untouched ? from.dataset.first : kept ? '지난번에 저장해 둔 숫자로 셌습니다.' : counted;
+  const fromLink = $('a', from.parentElement);
+  if (fromLink) fromLink.hidden = !from.textContent.includes('AI가');
   out('dock-head').textContent = w.headline;
   out('dock-money').textContent = w.money;
   if (!announce) requestAnimationFrame(() => text.setAttribute('aria-live', 'polite'));
@@ -126,7 +147,7 @@ function render(announce = true) {
 let urlTimer = 0;
 function remember() {
   store.set('guests', { groom: state.groom, bride: state.bride, kids: state.kids, kidPrice: state.kidPrice, kidsSeparate: state.kidsSeparate });
-  store.set(`calc:${form.dataset.page}`, { guarantee: state.guarantee, mealPrice: state.mealPrice, split: state.split, group: form.elements.group.value });
+  store.set(`calc:${form.dataset.page}`, { guarantee: state.guarantee, mealPrice: state.mealPrice, split: state.split, group: start.group, basis: start.basis });
   clearTimeout(urlTimer);
   urlTimer = setTimeout(() => {
     const url = new URL(location.href);
@@ -141,13 +162,17 @@ function update({ fromForm = true, announce = true } = {}) {
   remember();
 }
 
-function setKcaHint(groupKey, changed) {
-  const g = config.groups?.[groupKey];
-  const hint = out('kca-hint');
-  if (!g || !hint) return;
-  hint.textContent = changed
-    ? `보증인원과 식대를 한국소비자원이 조사한 ${g.label} 중간값(${config.kcaMonth} 조회)으로 바꿨습니다. 견적서를 받았다면 그 숫자로 바꾸세요.`
-    : hint.dataset.first;
+/** 고른 지역 묶음의 가운데 값을 보증인원과 식대에 넣고, 어디서 가져온 숫자인지 알립니다. */
+function fillStart() {
+  const numbers = groupOf(start.group);
+  if (!numbers) return;
+  start.basis = start.wanted === 'ai' && numbers.ai ? 'ai' : 'kca';
+  const { guarantee, mealPrice } = numbers[start.basis];
+  state = clean({ ...readForm(), guarantee, mealPrice });
+  writeForm(state);
+  const short = start.wanted === 'ai' && !numbers.ai ? '이 묶음은 AI가 숫자를 말한 예식장이 모자랍니다. ' : '';
+  out('start-hint').textContent = short + startWords(start.basis, numbers, config.kcaMonth, true);
+  update({ fromForm: false });
 }
 
 function initCalculator() {
@@ -157,10 +182,10 @@ function initCalculator() {
   const guests = store.get('guests', null);
   // 부모님 답장(?from=b&b=100)에는 한쪽 하객 수만 담겨 있습니다. 나머지는 이 기기에 저장된 숫자를 그대로 씁니다.
   const from = ['g', 'b'].find((side) => params.get('from') === side && params.has(side));
+  const saved = store.get(`calc:${form.dataset.page}`, null);
   if (hasQuery && !from) {
     state = parseState(params, defaults);
   } else {
-    const saved = store.get(`calc:${form.dataset.page}`, null);
     state = clean({
       ...defaults,
       ...numbersOf(guests, ['groom', 'bride', 'kids', 'kidPrice']),
@@ -168,9 +193,14 @@ function initCalculator() {
       ...numbersOf(saved, ['guarantee', 'mealPrice']),
       ...flagOf(saved, 'split'),
     });
-    const group = typeof saved?.group === 'string' ? saved.group : '';
-    if (group && form.elements.group.querySelector(`option[value="${CSS.escape(group)}"]`)) form.elements.group.value = group;
     if (from) state = clean({ ...state, [from === 'g' ? 'groom' : 'bride']: digits(params.get(from)) });
+  }
+  // 지난번에 고른 지역 묶음은 그때 숫자가 그대로일 때만 되살립니다.
+  if (saved?.guarantee === state.guarantee && saved?.mealPrice === state.mealPrice && groupOf(saved.group)) {
+    start.group = saved.group;
+    if (['ai', 'kca'].includes(saved.basis)) start.basis = saved.basis;
+    if (start.basis) start.wanted = start.basis;
+    start.kept = saved;
   }
   writeForm(state);
   render(false);
@@ -178,18 +208,15 @@ function initCalculator() {
   if (from) remember();
 
   form.addEventListener('input', (e) => {
-    if (e.target.name === 'group') return;
+    if (['group', 'basis'].includes(e.target.name)) return;
     update();
   });
   form.addEventListener('change', (e) => {
-    if (e.target.name === 'group') {
-      const g = config.groups?.[e.target.value];
-      if (g) {
-        state = clean({ ...readForm(), guarantee: g.guarantee, mealPrice: g.mealPrice });
-        writeForm(state);
-        setKcaHint(e.target.value, true);
-        update({ fromForm: false });
-      }
+    if (e.target.name === 'group' || e.target.name === 'basis') {
+      start.group = form.elements.group.value;
+      if (e.target.name === 'basis') start.wanted = e.target.value;
+      fillStart();
+      pickGap(start.group);
       return;
     }
     if (e.target.matches('input[type="text"]')) e.target.value = comma(digits(e.target.value));
@@ -219,8 +246,8 @@ function initCalculator() {
       said = `소비자원 보도자료 ${c.kids.page}쪽 사례의 사람 수를 넣었습니다. 식대는 보도자료에 없어 어른 ${won(price)}, 어린이 ${won(kidPrice)}으로 넣었습니다. 견적서 숫자로 바꿔 보세요.`;
     } else {
       state = clean(defaults);
-      form.elements.group.value = form.dataset.group;
-      setKcaHint(form.dataset.group, false);
+      Object.assign(start, { group: form.dataset.group, basis: form.dataset.basis, wanted: form.dataset.basis || 'kca' });
+      out('start-hint').textContent = out('start-hint').dataset.first;
     }
     if (note) {
       note.hidden = !said;
@@ -232,12 +259,16 @@ function initCalculator() {
   });
 }
 
+function todayYmd() {
+  const d = new Date();
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+}
+
 /** 다시 온 사람에게 지난번 계산, 남은 날, 새로 받은 답을 맨 위에 적어 줍니다. */
 function initBack(reply, guests) {
   const box = $('[data-back]');
   if (!box) return;
-  const d = new Date();
-  const today = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+  const today = todayYmd();
   const lines = backLines({
     today,
     seen: store.get('seen', null),
@@ -246,10 +277,12 @@ function initBack(reply, guests) {
     wedding: store.get('wedding', null),
     week: config.week,
     told: config.told,
+    said: groupOf(start.group)?.ai ? { key: start.group, name: groupOf(start.group).name, guarantee: groupOf(start.group).ai.guarantee } : null,
   });
   box.hidden = !lines.length;
   box.replaceChildren(...lines.map((s) => Object.assign(document.createElement('li'), { textContent: s })));
-  store.set('seen', { at: today, week: config.week, ...config.told });
+  const said = Object.fromEntries(Object.entries(config.groups ?? {}).filter(([, n]) => n.ai).map(([key, n]) => [key, n.ai.guarantee]));
+  store.set('seen', { at: today, week: config.week, ...config.told, said });
 }
 
 /* ---------- 예식 날 미리 보기 ----------
@@ -368,8 +401,19 @@ function paintLiving(_, r) {
   out('living-say', box).textContent = livingWords(r.emptySeats).text;
 }
 
+/** 내 숫자로 놓기. 홈에서는 AI가 말한 보증인원이면 몇 개가 되는지도 바꿔 가며 볼 수 있습니다. */
+function ownChoices() {
+  const r = emptyChairs(state);
+  const mine = { label: `지금 넣은 ${comma(r.totalGuarantee)}명`, count: r.emptySeats, price: state.mealPrice };
+  const more = out('more');
+  if (!more || more.parentElement.hidden) return [mine];
+  const numbers = groupOf(more.dataset.group);
+  const ai = roomChoices(state, numbers).at(-1);
+  return [mine, { ...ai, label: `${numbers.name}, ${ai.label}` }];
+}
+
 function initRoom() {
-  for (const btn of $$('[data-room]')) {
+  const bind = (btn, choicesOf) => {
     const label = $('[data-label]', btn);
     const name = label.textContent;
     btn.addEventListener('click', async () => {
@@ -379,15 +423,60 @@ function initRoom() {
       label.textContent = '의자를 옮기는 중';
       try {
         const { openRoom } = await import(`${config.base}${config.room}`);
-        const r = emptyChairs(state);
-        openRoom({ count: r.emptySeats, price: state.mealPrice, site: config.url.replace(/^https?:\/\//, ''), calm: calm(), back: btn });
+        openRoom({ choices: choicesOf(), site: config.url.replace(/^https?:\/\//, ''), calm: calm(), back: btn });
         label.textContent = name;
       } catch {
         label.textContent = '불러오지 못했습니다. 다시 누르기';
       }
       btn.disabled = false;
     });
+  };
+  for (const btn of $$('[data-room]')) bind(btn, ownChoices);
+  for (const btn of $$('[data-gap-room]')) bind(btn, () => roomChoices(state, groupOf(gapKey())));
+}
+
+/* ---------- AI가 말한 보증인원과 조사한 보증인원 견주기 ---------- */
+
+const gapBox = $('[data-gap]');
+const gapKey = () => $('input[name="gap-group"]:checked', gapBox).value;
+
+/** 계산기에서 고른 지역 묶음을 견주는 그림에서도 고릅니다. */
+function pickGap(key) {
+  const radio = gapBox && $(`input[name="gap-group"][value="${CSS.escape(key)}"]`, gapBox);
+  if (!radio) return;
+  radio.checked = true;
+  paintGap();
+}
+
+function paintGap() {
+  const more = out('more');
+  if (more) {
+    const numbers = groupOf(more.dataset.group);
+    // 이미 그 숫자로 세고 있으면 같은 말을 되풀이하지 않습니다.
+    more.parentElement.hidden = state.guarantee === numbers.ai.guarantee && state.mealPrice === numbers.ai.mealPrice;
+    more.textContent = moreWords(state, numbers);
   }
+  if (!gapBox) return;
+  const numbers = groupOf(gapKey());
+  out('gap-say', gapBox).textContent = gapWords(state, numbers);
+  out('gap', gapBox).innerHTML = gapFigures(state, numbers);
+  out('gap-note', gapBox).textContent = gapNote(numbers, numbers.history);
+  $('[data-gap-room]', gapBox).hidden = !roomChoices(state, numbers).some((c) => c.count);
+  const list = JSON.parse($('[data-fit]', gapBox).dataset.lists)[gapKey()];
+  out('fit', gapBox).textContent = fitWords(list, state);
+  out('fit-rows', gapBox).innerHTML = fitDots(list, state);
+}
+
+function initGap() {
+  if (!gapBox) return;
+  gapBox.addEventListener('change', (e) => {
+    if (e.target.name === 'gap-group') paintGap();
+  });
+  $('[data-gap-use]', gapBox).addEventListener('click', () => {
+    Object.assign(start, { group: gapKey(), wanted: 'ai' });
+    fillStart();
+    sheet.scrollIntoView({ block: 'start', behavior: calm() ? 'auto' : 'smooth' });
+  });
 }
 
 /* ---------- 전화해서 적어 두는 표 ---------- */
@@ -577,14 +666,6 @@ function initHalls() {
 
 /* ---------- AI가 말한 보증인원과 내 하객 수 견주기, AI에게 다시 물을 글 ---------- */
 
-function paintFit() {
-  const box = $('[data-fit]');
-  if (!box) return;
-  const dots = $$('i[data-g]', box);
-  for (const dot of dots) dot.className = `dot ${leavesEmpty(Number(dot.dataset.g), state) ? 'e' : 'b'}`;
-  out('fit', box).textContent = fitWords(dots.map((d) => Number(d.dataset.g)), state);
-}
-
 function paintAgain() {
   const box = $('[data-again]');
   if (box) out('again', box).textContent = askAgain(emptyChairs(state), box.dataset.where);
@@ -596,6 +677,7 @@ function initRegionPicker() {
   const pick = $('[data-region-pick]');
   const box = $('[data-region-out]');
   if (!pick || !box) return;
+  const idle = [...box.childNodes];
   let token = 0;
 
   const say = (text, cls = 'loading') => {
@@ -605,7 +687,7 @@ function initRegionPicker() {
   async function load(slug) {
     const mine = (token += 1);
     if (!slug) {
-      box.replaceChildren();
+      box.replaceChildren(...idle);
       return;
     }
     say('이름이 나온 곳을 불러오는 중입니다.');
@@ -653,12 +735,12 @@ function initRegionPicker() {
       const again = $('[data-again]');
       if (again) again.dataset.where = data.name;
       paintAgain();
-      const g = config.groups?.[data.group];
-      const cur = config.groups?.[form.elements.group.value];
-      const untouched = cur && state.guarantee === cur.guarantee && state.mealPrice === cur.mealPrice;
-      if (g && untouched && form.dataset.page === 'home' && form.elements.group.value !== data.group) {
-        form.elements.group.value = data.group;
-        form.elements.group.dispatchEvent(new Event('change', { bubbles: true }));
+      const now = groupOf(start.group)?.[start.basis];
+      const untouched = now && state.guarantee === now.guarantee && state.mealPrice === now.mealPrice;
+      if (untouched && form.dataset.page === 'home' && start.group !== data.group && groupOf(data.group)) {
+        start.group = data.group;
+        fillStart();
+        pickGap(start.group);
       }
       paintAllHalls();
     } catch (err) {
@@ -774,7 +856,7 @@ function initAsks() {
       e.preventDefault();
       const weddingDate = f.elements.weddingDate.value;
       const daysBefore = digits(f.elements.daysBefore.value) || 14;
-      const ics = icsFor({ weddingDate, daysBefore, url: shareUrl() });
+      const ics = icsFor({ weddingDate, daysBefore, url: shareUrl(), today: todayYmd() });
       if (!ics) {
         tell('예식 날짜를 먼저 골라 주세요.');
         f.elements.weddingDate.focus();
@@ -785,7 +867,8 @@ function initAsks() {
       document.body.append(a);
       a.click();
       setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-      tell(`예식 ${daysBefore}일 전에 알림이 가도록 달력 파일을 만들었습니다. 열어서 달력에 넣으세요.`);
+      const both = ics.includes('UID:recount');
+      tell(`${both ? `예식 ${daysBefore + 14}일 전과 ${daysBefore}일 전` : `예식 ${daysBefore}일 전`} 아침에 알림이 가도록 달력 파일을 만들었습니다. 열어서 달력에 넣으세요.`);
     });
   }
 }
@@ -831,9 +914,10 @@ if (form && sheet) {
   initCalculator();
   initShow();
   initRoom();
-  listeners.push(paintFit, paintAgain, paintLiving);
+  initGap();
+  listeners.push(paintGap, paintAgain, paintLiving);
   paintLiving(state, emptyChairs(state));
-  paintFit();
+  paintGap();
   paintAgain();
   initHalls();
   initRegionPicker();

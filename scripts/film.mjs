@@ -289,6 +289,15 @@ async function main() {
     if (camera) await sleep(600);
     await hideFinger();
     await roll(4.3);
+    let poster = now() - 0.4;
+    const other = await js(`(() => { const b = document.querySelector('.room-pick:nth-child(2)'); return b ? [...b.children].map((e) => e.textContent.trim()) : null; })()`);
+    if (other) {
+      say(`${other[0]}으로 계약하면\n빈 의자가 ${other[1]}입니다`);
+      await tap('.room-pick:nth-child(2)', { after: 0 });
+      await hideFinger();
+      await roll(4.2);
+      poster = now() - 0.4;
+    }
     say(camera ? '휴대폰을 돌리면\n의자에 둘러싸입니다' : '휴대폰에서는 카메라가 비추는\n진짜 방에 놓입니다');
     await swipe(-300, 0, 1.5);
     await roll(0.4);
@@ -331,6 +340,23 @@ async function main() {
     await hold(2.0);
 
     const numbersIn = async (selector, pattern) => (await js(`document.querySelector(${quote(selector)})?.textContent ?? ''`)).match(pattern);
+    const gapTitle = await numbersIn('#gap-h', /^(.+보증인원이) (.+)$/);
+    if (gapTitle) {
+      say(`${gapTitle[1]}\n${gapTitle[2]}`);
+      await scrollTo('#gap-h', 1.6, { at: 0.03 });
+      await hold(1.2);
+      await scrollTo('.gap-pics', 1.0, { at: 0.03 });
+      await hold(3.4);
+    }
+
+    const fit = await numbersIn('[data-out="fit"]', /하객이 ([\d,]+)명이면 ([\d,]+)곳 가운데 ([\d,]+)곳에서 빈 의자/);
+    if (fit) {
+      const where = await js(`document.querySelector('input[name="gap-group"]:checked')?.closest('label')?.textContent.trim() ?? ''`);
+      say(`AI가 숫자를 말한 ${where ? `${where} ` : ''}예식장 ${fit[2]}곳 중\n${fit[3]}곳에서 빈 의자가 생깁니다`);
+      await scrollTo('#fit-h', 1.4, { at: 0.03 });
+      await hold(3.2);
+    }
+
     const fact = await numbersIn('#fact-h', /답 ([\d,]+)편 가운데 하객이 덜 와도 낸다고 알려 준 답은 ([\d,]+)편/);
     if (fact) {
       say(`웨딩홀을 물은 AI 답 ${fact[1]}편 중\n덜 와도 낸다고 알려 준 답은 ${fact[2]}편`);
@@ -341,13 +367,6 @@ async function main() {
       say('어느 AI가 언제 뭐라고 했는지\n문장 그대로 볼 수 있습니다');
       await scrollTo('.told', 1.5, { at: 0.03 });
       await hold(2.8);
-    }
-
-    const fit = await numbersIn('[data-out="fit"]', /하객이 ([\d,]+)명이면 ([\d,]+)곳 가운데 ([\d,]+)곳에서 빈 의자/);
-    if (fit) {
-      say(`AI가 말한 보증인원대로라면\n예식장 ${fit[2]}곳 중 ${fit[3]}곳에서 자리가 빕니다`);
-      await scrollTo('#fit-h', 1.5, { at: 0.03 });
-      await hold(3.6);
     }
 
     const regions = await js(`[...(document.querySelector('[data-region-pick]')?.options ?? [])].map((o) => o.value).filter(Boolean)`);
@@ -479,10 +498,9 @@ async function main() {
       const kept = (ext) => path.join(path.resolve(web), `demo-video.${ext}`);
       await mkdir(path.resolve(web), { recursive: true });
       // 첫 그림은 의자가 방에 다 놓인 순간입니다.
-      const full = captions.find((c) => c.text.includes('우리 집에')) ?? captions[0];
       await Promise.all([
         ffmpeg(['-i', outFile, '-c:v', 'libx264', '-preset', 'slow', '-crf', '28', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', kept('mp4')]).done,
-        ffmpeg(['-ss', Math.max(0, full.end - 0.6).toFixed(2), '-i', outFile, '-frames:v', '1', '-vf', 'scale=720:-2', '-q:v', '4', kept('jpg')]).done,
+        ffmpeg(['-ss', Math.max(0, poster).toFixed(2), '-i', outFile, '-frames:v', '1', '-vf', 'scale=720:-2', '-q:v', '4', kept('jpg')]).done,
       ]);
       await writeFile(kept('json'), `${JSON.stringify({
         recorded_on: new Date().toLocaleDateString('sv-SE'),

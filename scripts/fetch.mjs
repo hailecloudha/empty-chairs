@@ -9,7 +9,7 @@
 //
 // 저장하는 것
 //   data/derived/latest.json          사이트가 쓰는 자료(답에 나온 말의 깃발, 90자 이내 문장, 예식장마다 말한 숫자, 이름이 많이 나온 곳과 횟수)
-//   data/derived/weeks/{측정 주}.json  지난 주와 견주려고 남기는 깃발만
+//   data/derived/weeks/{측정 주}.json  지난 주와 견주려고 남기는 깃발과, 지역 묶음마다 AI가 말한 숫자의 가운데 값
 //   .cache/genrank/                   API 응답 원문. 저장소에 올리지 않습니다(.gitignore).
 
 import { existsSync } from 'node:fs';
@@ -17,7 +17,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collect, LEAF, SCHEMA } from '../src/lib/collect.mjs';
-import { weekRecord } from '../src/lib/derive.mjs';
+import { groupLookup, weekRecord } from '../src/lib/derive.mjs';
 import { createClient } from '../src/lib/genrank.mjs';
 import { kcaFrom } from '../src/lib/kca.mjs';
 
@@ -80,7 +80,7 @@ async function main() {
     ...dataset.regions.filter((r) => !r.carried).map((r) => r.question),
   ];
   if (fresh.length) {
-    const record = weekRecord(fresh);
+    const record = weekRecord(fresh, groupLookup(dataset.regions));
     record.week_start = dataset.week_start;
     record.saved_at = dataset.generated_at;
     await writeFile(path.join(root, `data/derived/weeks/${dataset.week_start}.json`), `${JSON.stringify(record)}\n`);

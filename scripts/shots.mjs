@@ -121,9 +121,38 @@ async function main() {
       await open('/');
       await js('localStorage.clear()');
       await open('/');
-      await expect('처음 화면에 기본 예시가 계산돼 있다', text('[data-out="headline"]'), '빈 의자 20개');
-      await expect('처음 금액', text('[data-out="money"]'), '1,200,000원');
+      // 처음 숫자는 이번 주 AI 답에서 나온 값이라 자료마다 다릅니다. 페이지에 적힌 숫자로 직접 셈해 견줍니다.
+      const comma = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+      const begin = JSON.parse(await js(`document.querySelector('#calc').dataset.defaults`));
+      const groups = await js(`JSON.parse(document.querySelector('#ec-config').textContent).groups`);
+      const came = begin.groom + begin.bride;
+      const firstHead = `빈 의자 ${begin.guarantee - came}개`;
+      const firstMoney = `${comma((begin.guarantee - came) * begin.mealPrice)}원`;
+      const values = `[document.querySelector('#f-guarantee').value, document.querySelector('#f-price').value].join(' ')`;
+      const both = (n) => `${comma(n.guarantee)} ${comma(n.mealPrice)}`;
+      await expect('처음 화면에 기본 예시가 계산돼 있다', text('[data-out="headline"]'), firstHead);
+      await expect('처음 금액', text('[data-out="money"]'), firstMoney);
+      if (groups.national.ai) {
+        await expect('처음 숫자는 AI가 말한 예식장의 가운데 값이다', values, both(groups.national.ai));
+        await expect('금액 아래에 AI가 말한 몇 곳에서 낸 값인지 적는다', text('[data-out="from"]'), `AI가 말한 전국 예식장의 가운데 값(보증인원 ${groups.national.ai.halls}곳, 식대 ${groups.national.ai.priced}곳)으로 셌습니다.`);
+        await click('input[name="basis"][value="kca"]');
+        await expect('소비자원 조사로 바꾸면 그 숫자로 센다', values, both(groups.national.kca));
+        await expect('바꾼 숫자의 출처를 적는다', text('[data-out="from"]'), /^한국소비자원이 조사한 전국 중간값\(.+\)으로 셌습니다\.$/);
+        await js(`(() => { const s = document.querySelector('#f-group'); s.value = 'seoul'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+        await expect('지역 묶음을 바꾸면 고른 출처의 그 묶음 숫자로 센다', values, both(groups.seoul.kca));
+        await click('input[name="basis"][value="ai"]');
+        await expect('다시 AI가 말한 숫자로 바꾼다', values, both(groups.seoul.ai));
+        await open('/');
+        await expect('고른 지역 묶음과 출처가 다시 열어도 남는다', `document.querySelector('#f-group').value + ' ' + document.querySelector('input[name="basis"]:checked').value`, 'seoul ai');
+        await type('#f-guarantee', 333);
+        await expect('숫자를 직접 넣으면 그렇게 적는다', text('[data-out="from"]'), '직접 넣은 숫자로 셌습니다.');
+        await click('[data-case="reset"]');
+      } else {
+        await expect('AI가 말한 숫자가 모자라면 조사한 중간값으로 시작한다', values, both(groups.national.kca));
+      }
 
+      const known = '/?b=95&g=85&q=200&p=60000';
+      await open(known);
       await type('#f-groom', 60);
       await expect('신랑 쪽을 60명으로 바꾸면 빈 의자 45개', text('[data-out="headline"]'), '빈 의자 45개');
       await expect('금액이 따라 바뀐다', text('[data-out="money"]'), '2,700,000원');
@@ -140,7 +169,8 @@ async function main() {
       await expect('어린이 사례: 빈 의자 20개', text('[data-out="headline"]'), '빈 의자 20개');
       await expect('어린이 질문이 나타난다', 'document.querySelector("[data-kids-ask]").hidden', false);
       await click('[data-case="reset"]');
-      await expect('처음 숫자로 돌아온다', text('[data-out="money"]'), '1,200,000원');
+      await expect('처음 숫자로 돌아온다', text('[data-out="money"]'), firstMoney);
+      await open(known);
 
       // 예식 날 미리 보기: 빈 의자 200개에서 줄기 시작해 계산 결과와 같은 20개에서 멈춰야 합니다.
       const motion = (value) => cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
@@ -177,7 +207,7 @@ async function main() {
       await click('[data-show]');
       await expect('하객이 0명이면 먼저 적어 달라고 한다', text('[data-out="how"]'), /하객 수를 먼저/);
       await motion('reduce');
-      await click('[data-case="reset"]');
+      await open(known);
       await click('[data-show]');
       await sleep(250);
       await expect('움직임을 줄인 기기에서도 빈 의자 200개에서 시작한다', seatsNow, 200);
@@ -190,7 +220,7 @@ async function main() {
       const banner = await js(`document.querySelector('.demo-banner')?.offsetHeight ?? 0`);
       for (const [w, h] of [[390, 664], [360, 640]]) {
         await size(w, h + banner);
-        await open('/');
+        await open(known);
         await click('[data-show]');
         await sleep(900);
         const where = `(() => { const a = document.querySelector('[data-out="headline"]').getBoundingClientRect().top; const b = document.querySelector('.seatmap svg').getBoundingClientRect(); return { fits: a >= ${banner} && b.bottom <= innerHeight, top: Math.round(b.top), text: Math.round(a) + '~' + Math.round(b.bottom) + '/' + innerHeight }; })()`;
@@ -202,8 +232,8 @@ async function main() {
         await expect(`${w}x${h} 화면에서 끝날 때 좌석 그림이 움직이지 않는다`, `${where}.top`, during.top);
       }
       await size(390, 844);
-      await open('/');
-      await click('[data-case="reset"]');
+      await js('localStorage.clear()');
+      await open(known);
 
       // 우리 집에 놓아 보기: 이 브라우저에는 카메라가 없으므로 그림으로 그린 방이 열립니다.
       const roomText = text('.room-head');
@@ -224,6 +254,37 @@ async function main() {
       await click('.room-x');
       await sleep(250);
       await expect('방 화면을 닫으면 사라지고 단추로 돌아온다', `document.querySelectorAll('.room').length + ' ' + document.activeElement.hasAttribute('data-room')`, '0 true');
+
+      if (hasData) {
+        // 조사한 보증인원과 AI가 말한 보증인원 견주기
+        const key = await js(`document.querySelector('input[name="gap-group"]:checked').value`);
+        const n = groups[key];
+        const chairs = (x) => Math.max(0, x.guarantee - 180);
+        const side = (s) => text(`[data-side="${s}"] p`);
+        const line = (x) => (chairs(x) ? `빈 의자 ${comma(chairs(x))}개 ${comma(chairs(x) * x.mealPrice)}원` : '빈 의자 없음');
+        await expect('같은 하객을 조사한 보증인원에 앉힌다', side('kca'), line(n.kca));
+        await expect('같은 하객을 AI가 말한 보증인원에 앉힌다', side('ai'), line(n.ai));
+        await click('[data-gap-room]');
+        await sleep(300);
+        await expect('방에서 두 경우를 고를 수 있다', `document.querySelectorAll('.room-pick').length`, 2);
+        for (const [i, x] of [[2, n.ai], [1, n.kca], [2, n.ai]]) {
+          await click(`.room-pick:nth-child(${i})`);
+          await sleep(3700);
+          await expect(`방에서 ${comma(x.guarantee)}명으로 계약한 경우로 바꾸면 의자와 금액이 바뀐다`, text('.room-head'), `빈 의자 ${comma(chairs(x))}개 ${comma(chairs(x) * x.mealPrice)}원`);
+        }
+        await expect('두 경우를 바꿔 보고 나면 바꿔 보라는 말은 빠진다', `/두 경우를 바꿔/.test(document.querySelector('.room-say').textContent)`, false);
+        await expect('두 경우를 고르는 단추도 화면 안에 있고 누르기 좋은 크기다', `[...document.querySelectorAll('.room button')].filter((b) => { const r = b.getBoundingClientRect(); return r.height < 43.5 || r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth; }).map((b) => b.textContent).join(', ')`, '');
+        await expect('두 경우를 고르는 글자가 사이트 글꼴로 나온다', JSON.stringify(await strayLetters('.room')), '');
+        await click('.room-x');
+        await sleep(250);
+        await click('input[name="gap-group"][value="national"]');
+        await expect('다른 지역 묶음을 고르면 그 묶음의 숫자로 바뀐다', side('ai'), line(groups.national.ai));
+        await click('[data-gap-use]');
+        await expect('AI가 말한 숫자로 계산하면 계산기의 숫자가 바뀐다', values, both(groups.national.ai));
+        await expect('하객 수는 그대로 둔다', `document.querySelector('#f-groom').value + ' ' + document.querySelector('#f-bride').value`, '85 95');
+        await js('localStorage.clear()');
+        await open(known);
+      }
 
       // 부모님께 여쭤보고 답장 받기. 보내기 창 대신 보낼 글을 붙잡아 둡니다.
       const catchShare = `Object.defineProperty(navigator, 'share', { configurable: true, value: (d) => { window.sent = d.text; return Promise.resolve(); } }); true`;
@@ -258,8 +319,7 @@ async function main() {
       await open('/');
       await expect('같은 날 다시 열면 되풀이하지 않는다', 'document.querySelector("[data-back]").hidden', true);
       await js('localStorage.clear()');
-      await open('/');
-      await click('[data-case="reset"]');
+      await open(known);
 
       await type('#f-guarantee', 150);
       await expect('하객이 보증인원보다 많으면 빈 의자 없음', text('[data-out="headline"]'), '빈 의자 없음');
@@ -282,6 +342,7 @@ async function main() {
       await expect('달력 파일 알림', text('[data-out="status"]'), /달력 파일/);
 
       if (hasData) {
+        await open(known);
         const slug = decodeURIComponent(regionPath.split('/')[2]);
         await js(`(() => { const s = document.querySelector('[data-region-pick]'); s.value = ${JSON.stringify(slug)}; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
         await sleep(900);
@@ -302,14 +363,15 @@ async function main() {
         // AI가 말한 보증인원과 내 하객 수 견주기. 앞에서 적은 숫자는 비우고 시작합니다.
         await js('localStorage.clear()');
         await open('/');
-        await expect('견주는 그림이 하객 180명으로 시작한다', text('[data-out="fit"]'), /^하객이 180명이면 \d+곳/);
+        await expect(`견주는 그림이 하객 ${came}명으로 시작한다`, text('[data-out="fit"]'), new RegExp(`^하객이 ${came}명이면 \\d+곳`));
         const wouldBeEmpty = (guests) => js(`(() => { const all = [...document.querySelectorAll('[data-fit] i[data-g]')]; return all.filter((d) => Number(d.dataset.g) > ${guests}).length === all.filter((d) => d.classList.contains('e')).length; })()`);
-        if (!(await wouldBeEmpty(180))) problems.push('견주는 그림의 빈 의자 수가 하객 180명과 맞지 않습니다.');
+        if (!(await wouldBeEmpty(came))) problems.push(`견주는 그림의 빈 의자 수가 하객 ${came}명과 맞지 않습니다.`);
         await type('#f-groom', 160);
-        await expect('하객 수를 바꾸면 견주는 말도 바뀐다', text('[data-out="fit"]'), /^하객이 255명이면/);
-        if (!(await wouldBeEmpty(255))) problems.push('견주는 그림이 하객 255명으로 바뀌지 않았습니다.');
+        const now = 160 + begin.bride;
+        await expect('하객 수를 바꾸면 견주는 말도 바뀐다', text('[data-out="fit"]'), new RegExp(`^하객이 ${now}명이면`));
+        if (!(await wouldBeEmpty(now))) problems.push(`견주는 그림이 하객 ${now}명으로 바뀌지 않았습니다.`);
         else notes.push('확인: 견주는 그림의 의자가 하객 수를 따라 바뀐다');
-        await expect('AI에게 다시 물을 글에 하객 수가 들어간다', text('[data-out="again"]'), /올 하객은 255명쯤이야/);
+        await expect('AI에게 다시 물을 글에 하객 수가 들어간다', text('[data-out="again"]'), new RegExp(`올 하객은 ${now}명쯤이야`));
         await click('[data-act="copy-again"]');
         await sleep(300);
         await expect('다시 물을 글을 복사하면 알려 준다', text('[data-out="again-status"]'), /복사/);
@@ -321,12 +383,14 @@ async function main() {
           await click('[data-region]');
           await sleep(900);
           await expect('지역 단추를 누르면 고르기 칸도 바뀐다', 'document.querySelector("[data-region-pick]").value', quick);
+          const its = await js(`fetch('data/r/${quick}.json').then((r) => r.json()).then((j) => j.group)`);
+          await expect('숫자를 고치지 않았으면 계산기도 그 지역 묶음으로 바뀐다', `document.querySelector('#f-group').value + ' ' + ${values}`, `${its} ${both(groups[its].ai ?? groups[its].kca)}`);
           await expect('AI가 말한 숫자가 AI 이름과 함께 보인다', text('[data-region-out] .hall-ai'), /^AI가 말한 숫자.+(?:보증|식대) /);
           const row = '[data-region-out] .hall-row[data-ai]';
           await expect('전화하기 전에는 AI 숫자로 계산하거나 물어보라고 한다', text(`${row} [data-out="hall"]`), /이 숫자가 맞다면 하객|전화로 물어/);
           await type(`${row} input[data-k="g"]`, 400);
           await type(`${row} input[data-k="p"]`, 99000);
-          await expect('들은 숫자를 적으면 그 숫자로 다시 계산한다', text(`${row} [data-out="hall"]`), /^하객 180명이면 빈 의자 220개, 21,780,000원 식대 합계 39,600,000원\./);
+          await expect('들은 숫자를 적으면 그 숫자로 다시 계산한다', text(`${row} [data-out="hall"]`), new RegExp(`^하객 ${came}명이면 빈 의자 ${400 - came}개, ${comma((400 - came) * 99000)}원 식대 합계 39,600,000원\\.`));
           await expect('다시 물을 글에 고른 지역이 들어간다', `document.querySelector('[data-out="again"]').textContent.startsWith(document.querySelector('[data-region-pick]').selectedOptions[0].textContent)`, true);
           await type(`${row} input[data-k="g"]`, 0);
           await type(`${row} input[data-k="p"]`, 0);
@@ -351,14 +415,14 @@ async function main() {
       await js(`(() => { localStorage.clear(); for (const [k, v] of Object.entries(${JSON.stringify(broken)})) localStorage.setItem('ec:' + k, v); return true; })()`);
       await open('/');
       await sleep(400);
-      await expect('저장된 값이 깨져 있어도 기본 예시로 열린다', text('[data-out="headline"]'), '빈 의자 20개');
+      await expect('저장된 값이 깨져 있어도 기본 예시로 열린다', text('[data-out="headline"]'), firstHead);
       await expect('깨진 값 사이의 멀쩡한 홀은 남는다', text('[data-my-list]'), /좋은홀/);
       await click('[data-ask="adjust"]');
       await expect('깨진 표시 기록 위에도 새로 표시할 수 있다', 'JSON.parse(localStorage.getItem("ec:asks")).adjust', true);
       await js(`localStorage.setItem('ec:halls', 'null')`);
       await open('/');
       await sleep(400);
-      await expect('홀 기록이 비어 있어도 계산기가 열린다', text('[data-out="money"]'), '1,200,000원');
+      await expect('홀 기록이 비어 있어도 계산기가 열린다', text('[data-out="money"]'), firstMoney);
       await js('localStorage.clear()');
 
       await open('/?b=40&g=30&q=100&p=50000&m=s');
@@ -376,11 +440,11 @@ async function main() {
         await open(hallPath);
         await js('localStorage.clear()');
         await open(hallPath);
-        const firstHint = await js(`document.querySelector('[data-out="kca-hint"]').textContent`);
+        const firstHint = await js(`document.querySelector('[data-out="start-hint"]').textContent`);
         await js(`(() => { const s = document.querySelector('#f-group'); s.value = s.value === 'seoul' ? 'other' : 'seoul'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
-        await expect('홀 페이지에서 지역 묶음을 바꾸면 출처 문장이 바뀐다', text('[data-out="kca-hint"]'), /바꿨습니다/);
+        await expect('홀 페이지에서 지역 묶음을 바꾸면 출처 문장이 바뀐다', text('[data-out="start-hint"]'), /바꿨습니다/);
         await click('[data-case="reset"]');
-        await expect('처음 숫자로 돌리면 처음 출처 문장도 돌아온다', `document.querySelector('[data-out="kca-hint"]').textContent`, firstHint);
+        await expect('처음 숫자로 돌리면 처음 출처 문장도 돌아온다', `document.querySelector('[data-out="start-hint"]').textContent`, firstHint);
         await js('localStorage.clear()');
       }
       if (first('/demo-video')) {

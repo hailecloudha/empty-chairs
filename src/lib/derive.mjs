@@ -6,6 +6,7 @@
 
 import { readAnswer, FLAG_KEYS, QUOTE_ORDER } from './mentions.mjs';
 import { figuresIn } from './figures.mjs';
+import { saidByGroup } from './said.mjs';
 
 // 질문마다 남기는 예식장 수. 화면에도 이만큼만 싣습니다.
 export const TOP_HALLS = 8;
@@ -181,22 +182,32 @@ export function tally(answerLists = []) {
   return { asked, answers, flags, only, silent };
 }
 
-/** 주별로 쌓아 두는 기록. 답마다 무슨 말을 했는지와, 덜 와도 낸다고 알려 준 답은 그 문장(90자 이내)을 남깁니다. */
-export function weekRecord(questions = []) {
+/**
+ * 주별로 쌓아 두는 기록. 답마다 무슨 말을 했는지와, 덜 와도 낸다고 알려 준 답은 그 문장(90자 이내)을 남깁니다.
+ * AI가 예식장마다 말한 숫자는 지역 묶음의 가운데 값과 예식장 수만 남기고 이름은 남기지 않습니다.
+ */
+export function weekRecord(questions = [], groupOf = () => null) {
   const weeks = questions.map((q) => q.week_start).filter(Boolean).sort();
-  const record = { week_start: weeks.at(-1) ?? null, questions: {} };
+  const record = { week_start: weeks.at(-1) ?? null, said: saidByGroup(hallIndex(questions).values(), groupOf), questions: {} };
   for (const q of questions) {
     record.questions[q.slug] = q.answers.map((a) => ({ model_id: a.model_id, status: a.status, flags: a.flags, ...(a.flags?.pay && a.snippets?.pay ? { quote: a.snippets.pay } : {}) }));
   }
   return record;
 }
 
+/** 질문 이름을 받아 그 질문이 묻는 지역의 묶음을 돌려주는 함수를 만듭니다. 전국 질문이면 null입니다. */
+export function groupLookup(regions = []) {
+  const groups = new Map(regions.map((r) => [r.question.slug, r.group]));
+  return (question) => groups.get(question) ?? null;
+}
+
 const DAY = 86_400_000;
 
 /**
  * 주별 기록에서 가장 최근 주까지 span주 안의 것만 골라 주마다 세고, 모두 더합니다.
- * @returns {{weeks: object[], total: object, told: object[], models: Map<string, object>, from: string, to: string}|null}
- *   told는 덜 와도 낸다고 알려 준 답(최근 주부터), models는 AI마다 센 것
+ * @returns {{weeks: object[], total: object, told: object[], models: Map<string, object>, questions: Map<string, object>, from: string, to: string}|null}
+ *   told는 덜 와도 낸다고 알려 준 답(최근 주부터), models는 AI마다, questions는 질문마다 센 것.
+ *   weeks[].said는 그 주에 AI가 말한 숫자의 묶음별 가운데 값
  */
 export function recentWeeks(records = [], span = 4) {
   const sorted = records.filter((r) => r?.week_start && r.questions).sort((a, b) => a.week_start.localeCompare(b.week_start));
@@ -207,11 +218,13 @@ export function recentWeeks(records = [], span = 4) {
   const lists = (r) => Object.values(r.questions);
   const byModel = new Map();
   for (const a of picked.flatMap(lists).flat()) byModel.set(a.model_id, [...(byModel.get(a.model_id) ?? []), a]);
+  const byQuestion = Map.groupBy(picked.flatMap((r) => Object.entries(r.questions)), ([slug]) => slug);
   return {
-    weeks: picked.map((r) => ({ week_start: r.week_start, ...tally(lists(r)) })),
+    weeks: picked.map((r) => ({ week_start: r.week_start, said: r.said ?? null, ...tally(lists(r)) })),
     total: tally(picked.flatMap(lists)),
     told: picked.toReversed().flatMap((r) => Object.entries(r.questions).flatMap(([slug, list]) => list.filter((a) => a.status === 'ok' && a.flags?.pay).map((a) => ({ week_start: r.week_start, slug, model_id: a.model_id, quote: a.quote ?? '' })))),
     models: new Map([...byModel].map(([id, list]) => [id, tally([list])])),
+    questions: new Map([...byQuestion].map(([slug, rows]) => [slug, tally(rows.map(([, list]) => list))])),
     from: picked[0].week_start,
     to: last.week_start,
   };

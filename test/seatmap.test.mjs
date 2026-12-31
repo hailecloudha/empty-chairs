@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { seatPlan, seatSvg, seatLayout } from '../src/lib/seatmap.mjs';
+import { chairStack, seatPlan, seatSvg, seatLayout } from '../src/lib/seatmap.mjs';
 
 const count = (seats, s) => seats.filter((x) => x === s).length;
 const base = { bride: 80, groom: 70, guarantee: 200, mealPrice: 60000 };
@@ -75,4 +75,20 @@ test('보증인원이 많아도 좌석 그림이 세로로 길어지지 않아 �
     const { W, H } = seatLayout(seatPlan({ ...base, bride: 10, groom: 10, guarantee }));
     assert.ok(H / W <= 1.2, `${guarantee}명: 가로 ${W}, 세로 ${H}`);
   }
+});
+
+test('하객 수와 보증인원을 의자 쌓기로 그리면 한 줄은 열 명이고 빈 의자가 위에 모인다', () => {
+  const rows = (svg, kind) => [...(new RegExp(`<path class="${kind}" d="([^"]*)"`).exec(svg)?.[1] ?? '').matchAll(/M([\d.]+) ([\d.]+)h([\d.]+)/g)]
+    .map((m) => ({ y: Number(m[2]), n: Math.round((Number(m[3]) - 0.1) / 14) + 1 }));
+  const count = (list) => list.reduce((n, r) => n + r.n, 0);
+  const svg = chairStack(183, 250);
+  const [full, left] = [rows(svg, 'full'), rows(svg, 'left')];
+  assert.equal(count(full), 183);
+  assert.equal(count(left), 67);
+  assert.ok(Math.max(...left.map((r) => r.y)) <= Math.min(...full.map((r) => r.y)), '빈 의자는 앉은 의자보다 위에 있다');
+  assert.match(svg, /viewBox="0 0 140 350"/);
+  assert.match(svg, /aria-label="의자 250개 가운데 183개에 하객이 앉고 67개가 비어 있는 그림"/);
+  const over = chairStack(300, 200);
+  assert.equal(count(rows(over, 'full')), 200);
+  assert.equal(count(rows(over, 'left')), 0);
 });

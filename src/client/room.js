@@ -3,7 +3,7 @@
 // 카메라가 없거나 허락하지 않으면 그림 방에 놓고, 기울기 센서가 없으면 손가락이나 마우스, 화살표 키로 둘러봅니다.
 
 import { won } from '../lib/calc.mjs';
-import { AROUND_MAX, INKS, aroundMe, blended, chairFaces, deviceFacing, drawnRoom, facing, headingOf, project, projectFace, turned } from '../lib/room.mjs';
+import { AROUND_MAX, INKS, aroundMe, blended, chairFaces, deviceFacing, drawnRoom, dropTimes, facing, headingOf, project, projectFace, turned } from '../lib/room.mjs';
 
 const EYE = 1.5;
 // 의자 하나가 떨어져 자리를 잡는 시간과, 그 위에 한 명 식대가 떠 있는 시간(밀리초)
@@ -27,15 +27,18 @@ const WORDS = {
 };
 
 /**
- * @param {{count:number, price:number, site:string, calm:boolean, back?:HTMLElement}} opts
- *   count 빈 의자 수, price 한 명 식대, site 사진 아래에 적을 주소, calm 움직임을 줄여 달라고 설정한 기기인지,
- *   back 닫은 뒤 초점을 돌려줄 단추
+ * @param {{choices:{label:string, count:number, price:number}[], site:string, calm:boolean, back?:HTMLElement}} opts
+ *   choices 번갈아 놓아 볼 경우들(이름, 빈 의자 수, 한 명 식대). 하나면 고르는 단추를 두지 않습니다.
+ *   site 사진 아래에 적을 주소, calm 움직임을 줄여 달라고 설정한 기기인지, back 닫은 뒤 초점을 돌려줄 단추
  */
-export function openRoom({ count, price, site, calm, back }) {
-  const spots = aroundMe(count).map((s, i) => ({ ...s, i })).sort((a, b) => b.r - a.r);
-  const gap = Math.min(130, 2800 / Math.max(1, spots.length));
-  const tag = won(price);
-  const tagEvery = Math.ceil(spots.length / 45);
+export function openRoom({ choices, site, calm, back }) {
+  // 의자를 놓는 차례는 수가 달라도 같아서, 가장 많은 경우의 자리를 잡아 두고 앞에서부터 필요한 만큼 놓습니다.
+  const most = Math.max(...choices.map((c) => c.count));
+  const spots = aroundMe(most).map((s, i) => ({ ...s, i })).sort((a, b) => b.r - a.r);
+  let pick = choices.find((c) => c.count > 0) ?? choices[0];
+  const drawnOf = (c) => Math.min(c.count, spots.length);
+  let times = Array(spots.length).fill(Infinity);
+  let quietAt = 0; // 마지막 의자가 자리를 잡고 식대 글자까지 사라지는 시각
   const handheld = matchMedia('(pointer: coarse)').matches;
 
   const video = make('video', { muted: true, playsInline: true });
@@ -51,16 +54,30 @@ export function openRoom({ count, price, site, calm, back }) {
   close.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4l12 12M16 4 4 16"/></svg>';
   const snap = make('button', { type: 'button', className: 'btn', textContent: '사진으로 남기기' });
   const again = make('button', { type: 'button', className: 'btn btn-line', textContent: '다시 놓기' });
-  const box = make('dialog', { className: 'room', tabIndex: -1 }, video, canvas, make('div', { className: 'room-top' }, title, close), make('div', { className: 'room-low' }, say, make('div', { className: 'room-acts' }, snap, again)));
+  const picks = choices.length > 1 ? choices.map((c) => {
+    const btn = make('button', { type: 'button', className: 'room-pick' }, make('span', { textContent: c.label }), ' ', make('b', { textContent: `${won(c.count).slice(0, -1)}개` }));
+    btn.addEventListener('click', () => {
+      choose(c);
+      swapped = true;
+      if (!say.classList.contains('gone')) tell(basic);
+    });
+    return btn;
+  }) : [];
+  const group = make('div', { className: 'room-picks' }, ...picks);
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', '보증인원');
+  const box = make('dialog', { className: 'room', tabIndex: -1 }, video, canvas, make('div', { className: 'room-top' }, title, close), make('div', { className: 'room-low' }, say, ...(picks.length ? [group] : []), make('div', { className: 'room-acts' }, snap, again)));
   box.setAttribute('aria-labelledby', 'room-h');
   document.body.append(box);
   box.showModal();
   box.focus({ preventScroll: true });
 
   let mode = '';
+  let basic = ''; // 둘러보는 법. 두 경우를 한 번 바꿔 보고 나면 이 말만 남깁니다.
+  let swapped = false;
   let stream = null;
   let raf = 0;
-  let startedAt = Infinity;
+  let due = false; // 다음 화면에서 놓을 차례를 정할 의자가 있는지
   let landed = -1;
   let gyro = null;
   let front = 0;
@@ -104,6 +121,10 @@ export function openRoom({ count, price, site, calm, back }) {
     say.classList.remove('gone');
     toldAt = null;
   }
+  function guide(words) {
+    basic = most > AROUND_MAX ? `${words} 한 번에 ${AROUND_MAX}개까지만 그립니다.` : words;
+    tell(picks.length && !swapped ? `${basic} 아래에서 두 경우를 바꿔 보세요.` : basic);
+  }
 
   function look(now) {
     const target = gyro ? turned(gyro, front - hand.yaw) : facing(hand.yaw, hand.pitch);
@@ -144,8 +165,8 @@ export function openRoom({ count, price, site, calm, back }) {
       }
     }
     for (const spot of spots) {
-      const t = calm ? FALL : now - startedAt - 250 - spot.i * gap;
-      if (t <= 0) continue;
+      const t = calm && times[spot.i] < Infinity ? FALL : now - times[spot.i];
+      if (!(t > 0)) continue;
       // 화면 밖에 있는 의자는 건너뜁니다.
       const mid = project([spot.x, 0.6, spot.z], cam);
       const reach = cam.focal / spot.r;
@@ -167,13 +188,15 @@ export function openRoom({ count, price, site, calm, back }) {
       }
     }
     // 의자가 놓일 때마다 한 명 식대가 떠올랐다가 사라집니다.
-    if (!calm && now < startedAt + 250 + spots.length * gap + FALL + TAG) {
+    if (!calm && now < quietAt) {
+      const tag = won(pick.price);
+      const tagEvery = Math.ceil(drawnOf(pick) / 45);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineJoin = 'round';
       for (const spot of spots) {
-        const t = (now - startedAt - 250 - spot.i * gap - FALL * 0.72) / TAG;
-        if (t <= 0 || t >= 1 || spot.i % tagEvery) continue;
+        const t = (now - times[spot.i] - FALL * 0.72) / TAG;
+        if (!(t > 0) || t >= 1 || spot.i % tagEvery) continue;
         const at = project([spot.x, 1.2 + 0.3 * t, spot.z], cam);
         if (!at) continue;
         ctx.globalAlpha = Math.min(1, (1 - t) * 2.5);
@@ -191,8 +214,10 @@ export function openRoom({ count, price, site, calm, back }) {
 
   // 그림에 다 그리지 못하는 수여도 숫자는 끝까지 셉니다.
   function countUp(now) {
-    const done = calm ? spots.length : spots.filter((s) => now - startedAt - 250 - s.i * gap >= FALL * 0.72).length;
-    const n = done === spots.length ? count : Math.round((done / spots.length) * count);
+    const { count, price } = pick;
+    const all = drawnOf(pick);
+    const done = calm ? all : times.filter((t) => now - t >= FALL * 0.72).length;
+    const n = done >= all ? count : Math.round((done / all) * count);
     if (n === landed) return;
     landed = n;
     head.textContent = `빈 의자 ${won(n).slice(0, -1)}개`;
@@ -201,6 +226,15 @@ export function openRoom({ count, price, site, calm, back }) {
       canvas.setAttribute('aria-label', `방에 빈 의자 ${count}개를 놓은 화면. ${won(count * price)}`);
       snap.disabled = false;
     }
+  }
+
+  // 아직 놓지 않은 의자를 차례로 떨어뜨립니다. 많을수록 빨리 놓아 3초 안팎에 끝냅니다.
+  function place(now) {
+    const waiting = times.slice(0, drawnOf(pick)).filter((t) => t === Infinity).length;
+    const gap = Math.min(130, 2800 / Math.max(1, waiting));
+    times = dropTimes(times, drawnOf(pick), now, { wait: 250, gap });
+    quietAt = now + 250 + waiting * gap + FALL + TAG;
+    due = false;
   }
 
   function frame(now) {
@@ -215,31 +249,35 @@ export function openRoom({ count, price, site, calm, back }) {
     ctx.clearRect(0, 0, W, H);
     look(now);
     if (mode) {
-      if (startedAt === Infinity) startedAt = now;
+      if (due) place(now);
       paint(ctx, W, H, now);
       countUp(now);
     }
     raf = requestAnimationFrame(frame);
   }
 
-  function drop() {
-    startedAt = Infinity;
+  /** 고른 경우만큼 의자를 놓습니다. fresh면 다 치우고 처음부터 놓습니다. */
+  function choose(next, fresh = false) {
+    pick = next;
+    picks.forEach((btn, i) => btn.setAttribute('aria-pressed', String(choices[i] === pick)));
+    if (fresh) times.fill(Infinity);
+    due = true;
     landed = -1;
     snap.disabled = true;
+    canvas.setAttribute('aria-label', '방에 빈 의자를 하나씩 놓는 중입니다.');
+    if (!fresh) return;
     head.textContent = '빈 의자 0개';
     sum.textContent = won(0);
-    canvas.setAttribute('aria-label', '방에 빈 의자를 하나씩 놓는 중입니다.');
   }
 
   /* ----- 카메라 ----- */
 
   async function start() {
-    drop();
+    choose(pick, true);
     raf = requestAnimationFrame(frame);
-    const more = count > AROUND_MAX ? ` 한 번에 ${AROUND_MAX}개까지만 그립니다.` : '';
     if (!handheld) {
       mode = 'drawn';
-      tell(WORDS.desk + more);
+      guide(WORDS.desk);
       return;
     }
     tell(WORDS.ask);
@@ -251,13 +289,13 @@ export function openRoom({ count, price, site, calm, back }) {
       await video.play();
       mode = 'camera';
       box.classList.add('live');
-      tell((gyro ? WORDS.camera : WORDS.drag) + more);
+      guide(gyro ? WORDS.camera : WORDS.drag);
       // 센서 값이 조금 늦게 들어오는 기기가 있어 한 번 더 봅니다.
-      setTimeout(() => { if (gyro) tell(WORDS.camera + more); }, 900);
+      setTimeout(() => { if (gyro) guide(WORDS.camera); }, 900);
     } catch {
       if (!box.open) return;
       mode = 'drawn';
-      tell(WORDS.noCamera + more);
+      guide(WORDS.noCamera);
     }
   }
 
@@ -297,7 +335,7 @@ export function openRoom({ count, price, site, calm, back }) {
   snap.addEventListener('click', async () => {
     const blob = await photo();
     if (!blob) return;
-    const file = new File([blob], `빈-의자-${count}개.jpg`, { type: 'image/jpeg' });
+    const file = new File([blob], `빈-의자-${pick.count}개.jpg`, { type: 'image/jpeg' });
     if (handheld && navigator.canShare?.({ files: [file] })) {
       try {
         await navigator.share({ files: [file] });
@@ -312,7 +350,7 @@ export function openRoom({ count, price, site, calm, back }) {
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
     tell('사진을 이 기기에 저장했습니다.');
   });
-  again.addEventListener('click', drop);
+  again.addEventListener('click', () => choose(pick, true));
   close.addEventListener('click', () => box.close());
   const onHide = () => { if (document.hidden) box.close(); };
   document.addEventListener('visibilitychange', onHide);

@@ -153,3 +153,27 @@ export function seatSvg(plan, { palette = PALETTE, cols, under = false } = {}) {
     : `좌석 배치도. 신랑 쪽 하객 ${groom}명, 신부 쪽 하객 ${bride}명, 빈 의자 ${empty}개.${plan.unit > 1 ? ` 의자 하나가 ${plan.unit}명입니다.` : ''}`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${f(W)} ${f(H)}" role="img" aria-label="${label}">${parts.join('')}</svg>`;
 }
+
+/** 의자 쌓기 그림의 한 칸 크기와 한 줄의 의자 수. */
+const STACK = { cell: 14, cols: 10 };
+
+/**
+ * 하객 수와 보증인원을 막대처럼 쌓은 의자로 그립니다. 한 줄이 열 명이고, 앉은 의자는 아래부터, 빈 의자는 그 위에 놓입니다.
+ * 의자가 수백 개라 줄마다 점선 한 획으로 그립니다. 길이 0인 점선의 둥근 끝이 의자가 됩니다.
+ */
+export function chairStack(guests, guarantee) {
+  const { cell, cols } = STACK;
+  const seated = Math.min(guests, guarantee);
+  const height = Math.ceil(guarantee / cols) * cell;
+  const run = (from, to) => {
+    let d = '';
+    for (let i = from; i < to;) {
+      const n = Math.min(cols - (i % cols), to - i);
+      d += `M${(i % cols) * cell + cell / 2} ${height - Math.floor(i / cols) * cell - cell / 2}h${(n - 1) * cell + 0.1}`;
+      i += n;
+    }
+    return d;
+  };
+  const left = run(seated, guarantee);
+  return `<svg viewBox="0 0 ${cols * cell} ${height}" role="img" aria-label="의자 ${guarantee}개 가운데 ${seated}개에 하객이 앉고 ${guarantee - seated}개가 비어 있는 그림"><g fill="none" stroke-linecap="round" stroke-dasharray="0 ${cell}"><path class="full" d="${run(0, seated)}"/><path class="left" d="${left}"/><path class="hole" d="${left}"/></g></svg>`;
+}

@@ -2,7 +2,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AROUND_MAX, aroundMe, blended, chairFaces, deviceFacing, facing, headingOf, inLiving, LIVING, LIVING_FITS, livingSvg, livingWords, project, projectFace, turned } from '../src/lib/room.mjs';
+import { AROUND_MAX, LIVING, LIVING_FITS, aroundMe, blended, chairFaces, deviceFacing, dropTimes, facing, headingOf, inLiving, livingSvg, livingWords, project, projectFace, turned } from '../src/lib/room.mjs';
 
 const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} 와 ${b}`);
 const gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -88,4 +88,14 @@ test('거실 그림과 설명은 의자 수에 맞게 바뀐다', () => {
   assert.notEqual(words[0].text, words[2].text);
   assert.notEqual(words[2].text, words[5].text);
   assert.ok(words[5].text.includes(`${200 - LIVING_FITS}개는 들어가지 못했습니다`));
+});
+
+test('의자 수를 바꾸면 놓인 의자는 그대로 두고, 더 놓을 의자만 차례로 떨어진다', () => {
+  const none = Array(5).fill(Infinity);
+  const two = dropTimes(none, 2, 1000, { wait: 250, gap: 100 });
+  assert.deepEqual(two, [1250, 1350, Infinity, Infinity, Infinity]);
+  const five = dropTimes(two, 5, 9000, { wait: 250, gap: 100 });
+  assert.deepEqual(five, [1250, 1350, 9250, 9350, 9450]);
+  assert.deepEqual(dropTimes(five, 2, 12000, { wait: 250, gap: 100 }), two, '줄이면 남는 의자는 치운다');
+  assert.deepEqual(none, Array(5).fill(Infinity), '받은 목록을 고치지 않는다');
 });

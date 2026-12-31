@@ -7,7 +7,7 @@
 //   node scripts/backfill.mjs --force      기록이 있어도 다시 계산(저장해 둔 응답을 씁니다)
 //
 // 지난 주의 답은 묶음 조회(/questions/results)로 받을 수 없어 질문마다 한 번씩 묻습니다. 한 주에 70건쯤 듭니다.
-// 남기는 것은 답마다 무슨 말을 했는지 여부뿐입니다. 답 글과 예식장 이름은 저장하지 않습니다.
+// 남기는 것은 답마다 무슨 말을 했는지와, 지역 묶음마다 AI가 말한 숫자의 가운데 값입니다. 답 글과 예식장 이름은 저장하지 않습니다.
 // 키는 환경 변수 GENRANK_API_KEY 에서만 읽습니다.
 
 import { existsSync } from 'node:fs';
@@ -15,7 +15,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LEAF } from '../src/lib/collect.mjs';
-import { deriveQuestion, tally, weekRecord } from '../src/lib/derive.mjs';
+import { deriveQuestion, groupLookup, placeNamesFrom, tally, weekRecord } from '../src/lib/derive.mjs';
 import { createClient } from '../src/lib/genrank.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -31,6 +31,8 @@ async function main() {
   const client = createClient({ cacheDir: path.join(root, '.cache', 'genrank'), log: console.log });
   const { runs } = (await client.get('/runs', { weeks: span })).data;
   const weeks = [...new Set(runs.filter((r) => r.status === 'completed').map((r) => r.week_start))].sort().slice(-span);
+  const { regions } = (await client.get('/regions', {}, { scope: latest.regional_week_start, immutable: true })).data;
+  const placeNames = placeNamesFrom(regions);
   await mkdir(path.join(root, 'data/derived/weeks'), { recursive: true });
 
   for (const week of weeks) {
@@ -41,7 +43,7 @@ async function main() {
     for (const slug of slugs) {
       try {
         const { data } = await client.get(`/questions/${slug}/results`, { week }, { scope: week, immutable: true });
-        if (data?.week_start === week) questions.push(deriveQuestion(data));
+        if (data?.week_start === week) questions.push(deriveQuestion(data, { placeNames }));
         else missing += 1;
       } catch (err) {
         if (err.status !== 404) throw err;
@@ -53,7 +55,7 @@ async function main() {
       continue;
     }
     const t = tally(questions.map((q) => q.answers));
-    await writeFile(file, `${JSON.stringify({ ...weekRecord(questions), week_start: week, saved_at: new Date().toISOString() })}\n`);
+    await writeFile(file, `${JSON.stringify({ ...weekRecord(questions, groupLookup(latest.regions)), week_start: week, saved_at: new Date().toISOString() })}\n`);
     console.log(`${week}: 질문 ${questions.length}개(없는 질문 ${missing}개), 답 ${t.answers}편, 보증인원 ${t.flags.guarantee}편, 덜 와도 낸다 ${t.flags.pay}편, 조정 ${t.flags.adjust}편, 양가 합산 ${t.flags.sides}편, 남은 식권 ${t.flags.tickets}편`);
   }
   const q = client.quota();

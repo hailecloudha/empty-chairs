@@ -149,3 +149,27 @@ test('답장으로 받은 숫자는 어느 쪽 몇 명인지 알린다', () => {
   assert.deepEqual(lines(true), ['신부 쪽 하객 100명이라는 답장을 넣었습니다. 나머지는 이 기기에 적어 둔 숫자입니다.']);
   assert.ok(lines(false)[0].includes('예시 숫자'));
 });
+
+test('달력 파일에는 하객을 다시 세는 날과 확정하는 날이 들어가고, 그날 아침에 적어 둔 숫자로 가는 주소와 함께 알린다', () => {
+  const url = 'https://example.test/?b=95&g=85&q=200&p=60000';
+  const ics = icsFor({ weddingDate: '2027-05-15', daysBefore: 14, url, today: '2027-01-01' });
+  const events = ics.split('BEGIN:VEVENT').slice(1);
+  assert.equal(events.length, 2);
+  assert.match(events[0], /DTSTART;VALUE=DATE:20270417\r\n[\s\S]*SUMMARY:하객 수 다시 세어 보기 \(예식 28일 전\)/);
+  assert.match(events[1], /DTSTART;VALUE=DATE:20270501\r\n[\s\S]*SUMMARY:웨딩홀 보증인원 확정 \(예식 14일 전\)/);
+  for (const e of events) {
+    assert.ok(e.replace(/\r\n /g, '').includes(url), '적어 둔 숫자로 가는 주소가 없습니다');
+    assert.match(e, /BEGIN:VALARM\r\nACTION:DISPLAY\r\n[\s\S]*TRIGGER:PT9H\r\nEND:VALARM/);
+  }
+  assert.equal(new Set(ics.match(/UID:.*/g)).size, 2);
+  // 다시 세는 날이 이미 지났으면 확정하는 날만 넣습니다.
+  assert.equal(icsFor({ weddingDate: '2027-05-15', daysBefore: 14, url, today: '2027-04-20' }).split('BEGIN:VEVENT').length - 1, 1);
+});
+
+test('다시 온 사람에게 AI가 말한 보증인원이 그사이 어떻게 바뀌었는지 알린다', () => {
+  const seen = { at: '2026-12-28', week: '2026-12-20', answers: 402, pay: 5, said: { seoul: 235, metro: 200 } };
+  const lines = (key, name, guarantee) => backLines({ today: '2027-01-05', seen, week: '2026-12-27', told: { answers: 402, pay: 5 }, said: { key, name, guarantee } }).join('\n');
+  assert.match(lines('seoul', '서울', 250), /AI가 말한 서울 예식장의 보증인원 가운데 값은 235명에서 250명으로 바뀌었습니다\./);
+  assert.match(lines('metro', '부산 등 광역시', 200), /AI가 말한 부산 등 광역시 예식장의 보증인원 가운데 값은 그대로 200명입니다\./);
+  assert.ok(!lines('other', '그 밖의 지역', 200).includes('가운데 값'), '지난번 값을 모르면 말하지 않는다');
+});

@@ -273,3 +273,17 @@ export function drawnRoom(half) {
     { fill: ROOM.wood, line: ROOM.dark, at: wall(0, 0.5, [-h + 0.02, 1.2], [-h + 0.02, -0.8]) },
   ];
 }
+
+/**
+ * 의자마다 떨어지기 시작하는 시각. 이미 놓인 의자의 시각은 그대로 두고, 더 놓을 의자만 wait 뒤부터 gap마다 하나씩
+ * 떨어뜨립니다. count보다 뒤에 있는 의자는 Infinity라 그리지 않습니다.
+ */
+export function dropTimes(times, count, now, { wait, gap }) {
+  let k = 0;
+  return times.map((t, i) => {
+    if (i >= count) return Infinity;
+    if (t < Infinity) return t;
+    k += 1;
+    return now + wait + (k - 1) * gap;
+  });
+}

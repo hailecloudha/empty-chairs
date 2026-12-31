@@ -3,6 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { basisWords, gapWords } from '../src/lib/basis.mjs';
+import { emptyChairs, won } from '../src/lib/calc.mjs';
 import { kcaFrom } from '../src/lib/kca.mjs';
 import { makeContext } from '../src/site/context.mjs';
 import { buildPages } from '../src/site/pages.mjs';
@@ -180,8 +182,93 @@ test('덜 와도 낸다고 센 답의 기준과 세지 않은 말을 화면에 �
 
 test('내 하객 수와 견주는 그림에는 보증인원을 숫자로 말한 홀만큼 의자가 있다', () => {
   const home = listed.find((p) => p.path === '').html;
-  assert.equal((home.match(/data-g="\d+"/g) ?? []).length, ctx.guarantees.length);
-  assert.ok(ctx.guarantees.length > 0);
+  const [first] = Object.keys(ctx.groups).filter((key) => ctx.groups[key].ai);
+  assert.equal((home.match(/data-g="\d+"/g) ?? []).length, ctx.guarantees[first].length);
+  assert.ok(ctx.guarantees[first].length > 0);
+  // 다른 지역 묶음을 고르면 브라우저가 그 묶음의 숫자로 다시 그립니다.
+  const lists = JSON.parse(pick(home, /data-lists='([^']+)'/).replace(/&quot;/g, '"'));
+  for (const [key, list] of Object.entries(lists)) assert.deepEqual(list, ctx.guarantees[key]);
+});
+
+/** 지역 묶음마다 AI가 말한 숫자를 고르게 넣은 자료. 서울만 조사한 보증인원보다 높게 둡니다. */
+function withSaid() {
+  const d = structuredClone(data);
+  const plan = { seoul: [250, 88500], gyeongin: [150, 73000], metro: [150, 48000], other: [200, 50000] };
+  for (const r of d.regions) {
+    const [guarantee, price] = plan[r.group];
+    for (const h of r.question.halls) h.said = [{ model_id: d.models[0].model_id, guarantee: [guarantee], price: [price], about: false, quote: '시험용 문장' }];
+  }
+  return d;
+}
+const firstState = (html) => JSON.parse(pick(html, /data-defaults='([^']+)'/).replace(/&quot;/g, '"'));
+
+test('홈과 지역 페이지는 AI가 말한 예식장의 가운데 값으로 계산을 시작한다', () => {
+  const c = makeContext({ kca, press, data: withSaid(), site });
+  const out = buildPages(c);
+  const seoul = c.data.regions.find((r) => r.group === 'seoul');
+  for (const [path, key] of [['', 'national'], [`r/${seoul.slug}/`, 'seoul']]) {
+    const { html } = out.find((p) => p.path === path);
+    const { ai } = c.groups[key];
+    const state = firstState(html);
+    assert.equal(state.guarantee, ai.guarantee, path);
+    assert.equal(state.mealPrice, ai.mealPrice, path);
+    // 첫 화면의 금액도 그 숫자로 셈한 값이고, 몇 곳에서 낸 값인지 적습니다.
+    assert.ok(html.includes(`>${won(emptyChairs(state).emptyCost)}</p>`), `${path} 금액`);
+    assert.ok(html.includes(basisWords('ai', c.groups[key], kca.monthLabel)), `${path} 출처`);
+    assert.match(html, /<input type="radio" name="basis" value="ai" checked>/);
+    assert.match(html, /<input type="radio" name="basis" value="kca">/);
+  }
+});
+
+test('AI가 말한 숫자가 모자라면 조사한 중간값으로 시작하고, AI 숫자를 고르는 단추를 두지 않는다', () => {
+  const few = structuredClone(data);
+  for (const q of [...few.questions, ...few.regions.map((r) => r.question)]) for (const h of q.halls) h.said = [];
+  const { html } = buildPages(makeContext({ kca, press, data: few, site })).find((p) => p.path === '');
+  assert.equal(firstState(html).mealPrice, kca.groups.national.meal_per_person_manwon * 10000);
+  assert.ok(html.includes('한국소비자원이 조사한 전국 중간값'));
+  assert.ok(!html.includes('name="basis"') && !html.includes('id="gap-h"'));
+});
+
+test('AI가 말한 보증인원이 조사보다 높은 곳을 제목으로 알리고, 같은 하객을 두 숫자에 앉혀 그린다', () => {
+  const d = withSaid();
+  const weeks = [['2026-12-20', 235], ['2026-12-27', 250]].map(([week_start, guarantee]) => ({ week_start, questions: {}, said: { seoul: { guarantee, halls: 21, mealPrice: 88500, priced: 38 } } }));
+  const c = makeContext({ kca, press, data: d, site, weeks });
+  const { html } = buildPages(c).find((p) => p.path === '');
+  const part = pick(html, /(<section class="wrap gap"[\s\S]*?<\/section>)/);
+  assert.match(part, /<h2 id="gap-h">서울에서는 AI가 말한 보증인원이 조사보다 50명 많습니다<\/h2>/);
+  const state = firstState(html);
+  assert.ok(part.includes(gapWords(state, c.groups.seoul)));
+  // 의자 하나가 한 명입니다. 두 그림의 의자 수는 두 보증인원과 같고, 빈 의자는 모자란 하객 수와 같습니다.
+  const chairs = (kind, side) => {
+    const pic = pick(part, new RegExp(`data-side="${side}"[\\s\\S]*?(<svg[\\s\\S]*?</svg>)`));
+    return [...pic.matchAll(new RegExp(`<path class="${kind}" d="([^"]*)"`, 'g'))].flatMap((m) => [...m[1].matchAll(/h([\d.]+)/g)]).reduce((n, m) => n + Math.round((Number(m[1]) - 0.1) / 14) + 1, 0);
+  };
+  const guests = state.groom + state.bride;
+  assert.deepEqual([chairs('full', 'kca'), chairs('left', 'kca')], [guests, 200 - guests]);
+  assert.deepEqual([chairs('full', 'ai'), chairs('left', 'ai')], [guests, 250 - guests]);
+  assert.ok(part.includes('235명, 250명'), '주마다 얼마였는지 없습니다');
+  assert.ok(part.includes('확인된 값이 아닙니다') && part.includes('출처: GenRank.com'));
+  assert.equal((part.match(/name="gap-group"/g) ?? []).length, Object.values(c.groups).filter((n) => n.ai).length);
+});
+
+test('지역 페이지는 이 질문의 네 주치 답을 더해 말하고, 홈은 한 편도 없는 지역이 몇 곳인지 말한다', () => {
+  const flags = (pay) => ({ guarantee: false, pay, adjust: false, sides: false, tickets: false, mealAmount: false });
+  const [one, two] = data.regions;
+  const model = data.models[0].model_id;
+  const old = { week_start: '2026-12-20', questions: { [one.question.slug]: [{ model_id: model, status: 'ok', flags: flags(true) }], [two.question.slug]: [{ model_id: model, status: 'ok', flags: flags(false) }] } };
+  const c = makeContext({ kca, press, data, site, weeks: [old] });
+  const out = buildPages(c);
+  const sum = c.recent.questions.get(one.question.slug);
+  assert.ok(out.find((p) => p.path === `r/${one.slug}/`).html.includes(`최근 2주 동안 이 질문의 답 ${sum.answers}편 가운데 하객이 덜 와도 낸다고 알려 준 답은 ${sum.flags.pay}편입니다`));
+  const none = data.regions.filter((r) => c.recent.questions.get(r.question.slug).flags.pay === 0).length;
+  assert.ok(none > 0 && none < data.regions.length);
+  assert.ok(out.find((p) => p.path === '').html.includes(`지역 ${data.regions.length}곳 가운데 ${none}곳에서는 한 편도 알려 주지 않았습니다`));
+});
+
+test('홈의 지역 목록은 접어 두되 모든 지역으로 가는 링크가 있다', () => {
+  const home = listed.find((p) => p.path === '').html;
+  const fold = pick(home, /(<details class="more all-regions">[\s\S]*?<\/details>)/);
+  for (const r of data.regions) assert.ok(fold.includes(`/r/${r.slug}/"`), r.slug);
 });
 
 test('사이트가 스스로 새로워진다고 말하지 않는다', () => {
@@ -197,7 +284,8 @@ test('구조화 자료(JSON-LD)와 브라우저 설정은 올바른 JSON이다',
     const cfg = JSON.parse(pick(p.html, /<script type="application\/json" id="ec-config">([\s\S]*?)<\/script>/));
     assert.equal(cfg.base, site.base);
     assert.equal(cfg.hasData, true);
-    assert.equal(cfg.groups.national.guarantee, 200);
+    assert.equal(cfg.groups.national.kca.guarantee, 200);
+    assert.deepEqual(cfg.groups.national.ai, ctx.groups.national.ai);
   }
 });
 
@@ -375,4 +463,21 @@ test('디자인 감점 요소를 쓰지 않는다', async () => {
   assert.ok(!/border-(left|right|inline-start):\s*[3-9]px/.test(css), '한쪽 색 띠를 씁니다');
   const emoji = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
   for (const p of pages) assert.ok(!emoji.test(p.html), `${p.path || '홈'} 에 이모지가 있습니다`);
+});
+
+test('지역을 고르기 전에는 무엇이 나올 자리인지 적어 둔다', () => {
+  const home = pages.find((p) => p.path === '').html;
+  const slot = pick(home, /<div class="region-out" data-region-out aria-live="polite">([\s\S]*?)<\/div>/);
+  assert.equal(slot, '<p class="empty">아직 고른 지역이 없습니다. 고르면 AI가 이름을 댄 곳이 여기에 나옵니다.</p>');
+});
+
+test('AI가 조사보다 많이 말한 지역이 있으면 홈 설명에 그 지역의 빈 의자 수를 적는다', () => {
+  // 시험용 자료에는 그런 지역이 없어, 조사한 보증인원을 낮춰 만듭니다.
+  const lower = structuredClone(kca);
+  for (const g of Object.values(lower.groups)) g.min_guarantee = 100;
+  const high = makeContext({ kca: lower, press, data, site });
+  const said = descOf(buildPages(high).find((p) => p.path === '').html);
+  const { name, ai } = high.groups[high.widest.key];
+  assert.ok(said.includes(`${name}에서 AI가 말한 ${ai.guarantee}명으로 계약하면 빈 의자`), said);
+  assert.ok(!descOf(pages.find((p) => p.path === '').html).includes('에서 AI가 말한'), '그런 지역이 없으면 적지 않는다');
 });

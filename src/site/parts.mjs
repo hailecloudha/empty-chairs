@@ -1,12 +1,13 @@
 // 여러 페이지가 함께 쓰는 화면 부품. 모두 HTML 글을 돌려주는 함수입니다.
 
+import { countedWords, gapWords, startWords } from '../lib/basis.mjs';
 import { emptyChairs, won } from '../lib/calc.mjs';
+import { fitDots, gapFigures, gapNote, moreWords } from '../lib/gap.mjs';
 import { seatPlan, seatSvg, PALETTE } from '../lib/seatmap.mjs';
 import { resultWords, ASKS, ASK_KIDS, askAgain, moneyEm } from '../lib/words.mjs';
 import { FLAG_LABELS, QUOTE_ORDER } from '../lib/mentions.mjs';
 import { livingSvg, livingWords } from '../lib/room.mjs';
-import { defaultsFor } from '../lib/kca.mjs';
-import { figureWords, fitRows, fitWords, hallWords, leavesEmpty, mergeSaid } from '../lib/said.mjs';
+import { figureWords, fitWords, hallWords, mergeSaid } from '../lib/said.mjs';
 
 export const GENRANK = 'https://www.genrank.com';
 
@@ -91,7 +92,7 @@ ${noindex || ctx.demo ? '<meta name="robots" content="noindex">\n' : ''}<link re
 <link rel="preload" href="${href(ctx, a.fontDisplay)}" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="${href(ctx, a.fontBody)}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${href(ctx, a.css)}">
-<noscript><style>[data-show],[data-room]{visibility:hidden}</style></noscript>
+<noscript><style>[data-show],[data-room],[data-gap-room],[data-gap-use]{visibility:hidden}</style></noscript>
 <script type="module" src="${href(ctx, a.app)}"></script>
 ${jsonld ? `<script type="application/ld+json">${jsonForScript(jsonld)}</script>\n` : ''}</head>
 <body>
@@ -109,15 +110,14 @@ ${footer(ctx)}
 }
 
 function clientConfig(ctx) {
-  const groups = {};
-  for (const key of Object.keys(ctx.kca.groups)) groups[key] = defaultsFor(key, ctx.kca);
   return {
     base: ctx.site.base,
     url: ctx.site.url,
     room: ctx.assets.room,
     week: ctx.data?.week_start ?? null,
     kcaMonth: ctx.kca.monthLabel,
-    groups,
+    // 지역 묶음마다 조사한 숫자(kca)와 AI가 말한 숫자(ai), 주마다 AI가 말한 보증인원(history)
+    groups: ctx.groups,
     cases: ctx.press.cases,
     hasData: Boolean(ctx.data),
     told: ctx.data ? { answers: ctx.data.tally.all.answers, pay: ctx.data.tally.all.flags.pay } : null,
@@ -160,13 +160,16 @@ function field({ id, name, label, value, unit, step, hint = '' }) {
 </div>`;
 }
 
-/** 계산 결과 판. 처음 HTML에 기본 예시가 들어가고, 브라우저에서 같은 자리를 고쳐 씁니다. */
 /** 빈 의자를 우리 집에 놓아 보는 단추. 그림은 놓이는 의자와 같은 모양입니다. */
-function roomButton(count) {
-  return `<button type="button" class="btn" data-room${count > 0 ? '' : ' hidden'}><svg class="b-chair" viewBox="0 0 24 34" aria-hidden="true"><ellipse cx="12" cy="8.5" rx="7" ry="7.5"/><path d="M8.5 15.5v4M15.5 15.5v4M3.5 20h17l1 4h-19zM5 24v9M19 24v9"/></svg><span data-label>우리 집에 놓아 보기</span></button>`;
+function roomButton(count, { data = 'data-room', text = '우리 집에 놓아 보기' } = {}) {
+  return `<button type="button" class="btn" ${data}${count > 0 ? '' : ' hidden'}><svg class="b-chair" viewBox="0 0 24 34" aria-hidden="true"><ellipse cx="12" cy="8.5" rx="7" ry="7.5"/><path d="M8.5 15.5v4M15.5 15.5v4M3.5 20h17l1 4h-19zM5 24v9M19 24v9"/></svg><span data-label>${text}</span></button>`;
 }
 
-export function resultSheet(state) {
+/**
+ * 계산 결과 판. 처음 HTML에 기본 예시가 들어가고, 브라우저에서 같은 자리를 고쳐 씁니다.
+ * from은 무엇으로 센 값인지, more는 AI가 말한 보증인원이면 어떻게 되는지 알리는 한 줄(HTML)입니다.
+ */
+export function resultSheet(state, { from = '', more = '' } = {}) {
   const r = emptyChairs(state);
   const w = resultWords(r);
   const plan = seatPlan(state);
@@ -188,28 +191,42 @@ export function resultSheet(state) {
 </ul>
 <p class="unit-note" data-out="unit"${plan.unit > 1 ? '' : ' hidden'}>그림에서는 의자 하나가 ${plan.unit}명입니다.</p>
 </div>
+${from}
+${more}
 <ul class="whatif" data-out="whatif">${w.whatif.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>
 </section>`;
 }
 
 /**
- * 계산기. state는 처음 보여 줄 숫자, group은 소비자원 묶음 키, hint는 처음 숫자가 어디서 왔는지 알리는 말입니다.
- * hint를 적지 않으면 소비자원 중간값이라고 적습니다.
+ * 계산기.
  * @param {object} ctx
- * @param {{state: object, group?: string, pageKey: string, lead?: string, hint?: string}} opts
+ * @param {{state: object, group?: string, pageKey: string, lead?: string, basis?: 'ai'|'kca'|null, from?: string, hint?: string, more?: string}} opts
+ *   state는 처음 보여 줄 숫자, group은 지역 묶음, basis는 그 숫자를 어디서 가져왔는지입니다.
+ *   한 예식장 이야기처럼 묶음의 가운데 값이 아닌 숫자로 시작하면 basis를 null로 두고 from(금액 아래)과 hint(입력 칸 아래)에 출처를 적습니다.
+ *   more는 결과 판에 더 넣을 한 줄(HTML)
  */
-export function calculator(ctx, { state, group = 'national', pageKey, lead = '', hint = '' }) {
-  const firstHint = hint || `처음 숫자는 한국소비자원이 조사한 ${ctx.kca.groups[group].label} 중간값입니다(${ctx.kca.monthLabel} 조회). 견적서를 받았다면 그 숫자로 바꾸세요.`;
+export function calculator(ctx, { state, group = 'national', pageKey, lead = '', basis = 'kca', from = '', hint = '', more = '' }) {
+  const numbers = ctx.groups[group];
+  const month = ctx.kca.monthLabel;
+  const firstHint = hint || startWords(basis ?? 'kca', numbers, month);
+  const firstFrom = from || countedWords(state, basis ?? 'kca', numbers, month);
   const kca = ctx.kca;
-  const g = defaultsFor(group, kca);
   const options = Object.entries(kca.groups).map(([key, v]) => {
     const label = key === 'gyeongin' ? '경기·인천' : key === 'metro' ? '부산·대구·대전·울산·전남광주' : key === 'other' ? '그 밖의 지역' : v.label;
     return `<option value="${key}"${key === group ? ' selected' : ''}>${label}</option>`;
   }).join('');
+  const source = ctx.data ? ` <a href="${links.category(ctx.leaf)}" rel="noopener">GenRank.com에서 AI 답 보기</a>` : '';
+  const fromLine = `<p class="r-from"><span data-out="from" data-first="${esc(firstFrom)}">${esc(firstFrom)}</span>${source}</p>`;
+  // AI가 말한 숫자가 모자란 묶음에서는 고를 것이 없어 단추를 두지 않습니다.
+  const choose = basis === 'ai' ? `<div class="seg" role="radiogroup" aria-label="어디서 가져온 숫자로 셀지">
+<label><input type="radio" name="basis" value="ai" checked><span>AI가 말한 숫자</span></label>
+<label><input type="radio" name="basis" value="kca"><span>소비자원 조사</span></label>
+</div>
+` : '';
   const c = ctx.press.cases;
   return `<div class="tool" data-tool>
-${resultSheet(state)}
-<form class="calc" id="calc" data-page="${esc(pageKey)}" data-group="${esc(group)}" data-defaults='${esc(JSON.stringify(state))}' novalidate>
+${resultSheet(state, { from: fromLine, more })}
+<form class="calc" id="calc" data-page="${esc(pageKey)}" data-group="${esc(group)}" data-basis="${basis ?? ''}" data-defaults='${esc(JSON.stringify(state))}' novalidate>
 ${lead ? `<p class="calc-lead">${lead}</p>` : ''}
 <fieldset>
 <legend>올 것 같은 하객</legend>
@@ -226,10 +243,13 @@ ${field({ id: 'f-bride', name: 'bride', label: '신부 쪽', value: state.bride,
 <legend>계약서에 적힌 숫자</legend>
 ${field({ id: 'f-guarantee', name: 'guarantee', label: '보증인원', value: state.guarantee, unit: '명', step: 10 })}
 ${field({ id: 'f-price', name: 'mealPrice', label: '1인 식대', value: state.mealPrice, unit: '원', step: 1000 })}
-<p class="hint" id="kca-hint" data-out="kca-hint" data-first="${esc(firstHint)}">${esc(firstHint)}</p>
-<div class="field field-select">
+<div class="start">
+<p class="start-h">견적서가 아직 없다면</p>
+${choose}<div class="field field-select">
 <label for="f-group">지역 묶음</label>
 <select id="f-group" name="group">${options}</select>
+</div>
+<p class="hint" data-out="start-hint" data-first="${esc(firstHint)}" role="status">${esc(firstHint)}</p>
 </div>
 </fieldset>
 <fieldset>
@@ -294,13 +314,14 @@ ${ASKS.map((q) => `<li><label class="ask"><input type="checkbox" data-ask="${q.i
 </div>
 <p class="status" data-out="status" role="status" aria-live="polite"></p>
 <form class="remind" data-remind novalidate>
-<p class="remind-h">보증인원을 마지막으로 알리는 날을 달력에 넣어 두기</p>
+<p class="remind-h">하객을 다시 세는 날과 보증인원을 확정하는 날을 달력에 넣어 두기</p>
 <div class="remind-row">
 <label>예식 날짜 <input type="date" name="weddingDate"></label>
 <label>확정 마감 <span class="numbox numbox-s"><input type="text" inputmode="numeric" name="daysBefore" value="14" aria-label="예식 며칠 전"><span class="unit">일 전</span></span></label>
 <button type="submit" class="btn btn-line">달력 파일 받기</button>
 </div>
-<p class="hint">마감일은 예식장마다 다릅니다. 첫째 질문의 답을 듣고 날짜 수를 고치세요.</p>
+<p class="hint">확정하는 날과 그 2주 전에 알림이 가고, 알림 속 주소를 열면 적어 둔 숫자가 그대로 나옵니다. 마감일은 예식장마다 다르니 첫째 질문의 답을 듣고 날짜 수를 고치세요.</p>
+<p class="hint">같은 기기로 홈에 다시 오면 지난번 계산, 확정하는 날까지 남은 날, 그사이 달라진 AI 답을 맨 위에 적어 드립니다.</p>
 </form>
 <p class="cite">근거: <a href="${esc(src.url)}" rel="noopener">${esc(src.publisher)} 보도자료 「${esc(src.title)}」</a> ${dateWords(src.date)}, ${a.page}쪽.</p>
 </section>`;
@@ -456,25 +477,58 @@ export function shownNote(total, shown, top) {
   return `<p class="hint">이름이 많이 나온 순서로 ${num(shown.length - extra)}곳${extra ? `과, AI가 숫자를 말한 ${num(extra)}곳을` : '만'} 실었습니다. 나머지는 GenRank.com에서 볼 수 있습니다.</p>`;
 }
 
-/** AI가 말한 보증인원을 내 하객 수와 견주는 그림. 의자 하나가 예식장 한 곳입니다. */
-export function fitPicture(ctx, state) {
-  const list = ctx.guarantees ?? [];
-  if (!list.length) return '';
-  return `<div class="fit" data-fit>
-<p class="fit-now" data-out="fit" role="status">${esc(fitWords(list, state))}</p>
-<ul class="fit-rows">${fitRows(list).map((row) => `<li><span class="fit-l">${esc(row.label)}</span><span class="fit-d" aria-hidden="true">${row.list.map((g) => `<i class="dot ${leavesEmpty(g, state) ? 'e' : 'b'}" data-g="${g}"></i>`).join('')}</span><span class="fit-n">${num(row.list.length)}곳</span></li>`).join('')}</ul>
+/** 계산 결과 바로 아래에 두는 한 줄. AI가 말한 보증인원이면 어떻게 되는지 말하고 견주는 그림으로 잇습니다. */
+export function moreLine(ctx, state) {
+  if (!ctx.widest) return '';
+  const { key } = ctx.widest;
+  return `<p class="r-more"><a href="#gap-h" data-out="more" data-group="${key}">${esc(moreWords(state, ctx.groups[key]))}</a></p>`;
+}
+
+/**
+ * 같은 하객을 조사한 보증인원과 AI가 말한 보증인원에 앉혀 견주기. 의자 하나가 한 명입니다.
+ * 그 아래에는 AI가 숫자를 말한 예식장마다 의자 하나를 놓고 내 하객 수를 대 봅니다.
+ * @param {{note?: string}} opts note는 AI끼리도 숫자가 갈린 곳이 몇 곳인지 알리는 글
+ */
+export function gapSection(ctx, state, { note = '' } = {}) {
+  const keys = Object.keys(ctx.groups).filter((key) => ctx.groups[key].ai);
+  if (!keys.length) return '';
+  const key = ctx.widest?.key ?? keys[0];
+  const numbers = ctx.groups[key];
+  const heading = ctx.widest
+    ? `${numbers.name}에서는 AI가 말한 보증인원이 조사보다 ${num(ctx.widest.more)}명 많습니다`
+    : 'AI가 말한 보증인원과 조사한 보증인원을 견주면';
+  const lists = Object.fromEntries(keys.map((k) => [k, ctx.guarantees[k]]));
+  return `<section class="wrap gap" aria-labelledby="gap-h" data-gap>
+<h2 id="gap-h">${esc(heading)}</h2>
+<p class="prose">두 보증인원에 같은 하객을 앉혀 봤습니다. 의자 하나가 한 명이고, 위에 넣은 하객 수를 바꾸면 그림도 바뀝니다.</p>
+<div class="picks" role="radiogroup" aria-label="지역 묶음">${keys.map((k) => `<label><input type="radio" name="gap-group" value="${k}"${k === key ? ' checked' : ''}><span>${esc(ctx.groups[k].name)}</span></label>`).join('')}</div>
+<p class="gap-say" data-out="gap-say" role="status">${esc(gapWords(state, numbers))}</p>
+<div class="gap-pics" data-out="gap">${gapFigures(state, numbers)}</div>
+<div class="actions">${roomButton(1, { data: 'data-gap-room', text: '두 경우를 우리 집에 놓아 보기' })}<button type="button" class="btn btn-line" data-gap-use>AI가 말한 숫자로 계산하기</button></div>
+<p class="prose"><span data-out="gap-note">${esc(gapNote(numbers, numbers.history))}</span> AI 답에 나온 숫자이고 확인된 값이 아닙니다. AI가 큰 예식장을 주로 말했을 수도, 틀렸을 수도 있습니다.${note} 조사한 값은 <a href="${esc(ctx.kca.source.page_url)}" rel="noopener">한국소비자원 참가격</a>의 중간값입니다(${ctx.kca.monthLabel} 조회).</p>
+${sourceLine(ctx.data.week_start, [{ href: links.category(ctx.leaf), text: 'GenRank.com 웨딩홀 분류 보기' }])}
+<h3 id="fit-h">AI가 숫자를 말한 예식장마다 내 하객을 대 보면</h3>
+<div class="fit" data-fit data-lists='${esc(JSON.stringify(lists))}'>
+<p class="fit-now" data-out="fit" role="status">${esc(fitWords(ctx.guarantees[key], state))}</p>
+<ul class="fit-rows" data-out="fit-rows">${fitDots(ctx.guarantees[key], state)}</ul>
 <ul class="key key-row"><li><i class="dot e"></i>빈 의자가 생기는 곳</li><li><i class="dot b"></i>하객이 다 채우는 곳</li></ul>
-</div>`;
+</div>
+</section>`;
 }
 
 /** AI에게 다시 물을 때 쓸 질문. 하객 수와 지역은 화면의 값으로 채웁니다. */
-export function againBlock(state, where = '') {
-  return `<div class="again" data-again data-where="${esc(where)}">
-<h3>AI에게 다시 묻는다면</h3>
-<p class="prose">이번 답에 잘 나오지 않은 것을 콕 집어 묻는 글입니다. 하객 수는 위에 넣은 숫자입니다.</p>
+export function againBlock(state, where = '', { fold = false } = {}) {
+  const inner = `<p class="prose">이번 답에 잘 나오지 않은 것을 콕 집어 묻는 글입니다. 하객 수는 위에 넣은 숫자입니다.</p>
 <blockquote data-out="again">${esc(askAgain(emptyChairs(state), where))}</blockquote>
 <div class="actions"><button type="button" class="btn btn-line" data-act="copy-again">이 질문 복사하기</button></div>
-<p class="status" data-out="again-status" role="status" aria-live="polite"></p>
+<p class="status" data-out="again-status" role="status" aria-live="polite"></p>`;
+  return fold
+    ? `<details class="again more" data-again data-where="${esc(where)}"><summary>AI에게 다시 물을 때 쓸 질문</summary>
+${inner}
+</details>`
+    : `<div class="again" data-again data-where="${esc(where)}">
+<h3>AI에게 다시 묻는다면</h3>
+${inner}
 </div>`;
 }
 

@@ -16,6 +16,7 @@
     "dev": "node scripts/build.mjs && node scripts/serve.mjs",
     "demo": "node scripts/build.mjs --demo && node scripts/serve.mjs --dir dist-demo",
     "check": "node scripts/shots.mjs",
+    "live": "node scripts/live.mjs --url https://hailecloudha.github.io/empty-chairs/",
     "film": "node scripts/film.mjs --url http://localhost:4173"
   },
   "dependencies": {
