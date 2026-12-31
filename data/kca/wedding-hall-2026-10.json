@@ -1,0 +1,39 @@
+{
+  "source": {
+    "publisher": "한국소비자원 참가격",
+    "page_title": "결혼서비스 > 통계정보 > 전체",
+    "page_url": "https://www.price.go.kr/tprice/portal/wedding/areaStatistic.do",
+    "dataset_name": "한국소비자원_결혼서비스 가격정보 및 통계 현황",
+    "dataset_url": "https://www.data.go.kr/data/15178654/fileData.do",
+    "licence": "공공데이터포털 이용허락범위: 제한 없음",
+    "query_month": "2026-10",
+    "read_at": "2026-12-29",
+    "method": "참가격 통계정보 화면에서 조회 기준을 2026년 10월로 두고 표의 숫자를 옮겨 적었습니다. 화면에 내려받기 단추가 없어 파일로 받지 않았습니다."
+  },
+  "hall": {
+    "basis": "중간값",
+    "groups": {
+      "national": { "label": "전국", "rental_manwon": 350, "meal_total_manwon": 1176, "meal_per_person_manwon": 6.0, "min_guarantee": 200 },
+      "seoul": { "label": "서울", "rental_manwon": 610, "meal_total_manwon": 1580, "meal_per_person_manwon": 8.0, "min_guarantee": 200 },
+      "gyeongin": { "label": "경인", "rental_manwon": 300, "meal_total_manwon": 1180, "meal_per_person_manwon": 6.3, "min_guarantee": 200 },
+      "metro": { "label": "4대 광역시·통합특별시", "rental_manwon": 250, "meal_total_manwon": 920, "meal_per_person_manwon": 5.3, "min_guarantee": 150 },
+      "other": { "label": "이외 지역", "rental_manwon": 280, "meal_total_manwon": 1000, "meal_per_person_manwon": 5.0, "min_guarantee": 200 }
+    },
+    "group_members_note": "묶음마다 어느 시·도가 들어가는지는 참가격 화면에 적혀 있지 않습니다. 이 사이트는 묶음 이름을 보고 다음처럼 읽었습니다: 경인 = 경기·인천, 4대 광역시·통합특별시 = 부산·대구·대전·울산과 전남광주, 이외 지역 = 나머지.",
+    "group_members": {
+      "seoul": ["서울"],
+      "gyeongin": ["경기", "인천"],
+      "metro": ["부산", "대구", "대전", "울산", "광주", "전남", "전라남도"]
+    }
+  },
+  "contract_average": {
+    "basis": "평균값",
+    "unit": "만원",
+    "note": "결혼식장 대관료, 기본장식비, 총 식대, (스)드메 패키지 평균 계약금액을 더한 값이며 선택품목은 들어 있지 않습니다(참가격 화면 설명).",
+    "national": { "total": 2171, "meal_share_pct": 61.4, "rental_share_pct": 20.9, "decoration_share_pct": 3.2, "sdm_share_pct": 14.5 },
+    "regions": {
+      "서울(강남)": 3369, "서울(강남외)": 3057, "부산": 1221, "대구": 1573, "인천": 1561, "전남광주": 1619, "대전": 1746,
+      "울산": 1641, "경기도": 2128, "강원도": 1717, "충청도": 1642, "전북": 1921, "경상도": 1327, "제주도": 1784
+    }
+  }
+}

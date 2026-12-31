@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dist-demo/
+shots/
+.cache/
+.env
+.env.*
+*.log
+preview/
+private/
+film/

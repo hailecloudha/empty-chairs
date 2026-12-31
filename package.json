@@ -1,0 +1,31 @@
+{
+  "name": "empty-chairs",
+  "version": "0.1.0",
+  "description": "빈 의자값: 하객이 덜 오면 웨딩홀에 내는 돈을 세고, 그 빈 의자를 우리 집에 놓아 봅니다.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "fetch": "node scripts/fetch.mjs",
+    "build": "node scripts/build.mjs",
+    "serve": "node scripts/serve.mjs",
+    "dev": "node scripts/build.mjs && node scripts/serve.mjs",
+    "demo": "node scripts/build.mjs --demo && node scripts/serve.mjs --dir dist-demo",
+    "check": "node scripts/shots.mjs",
+    "film": "node scripts/film.mjs --url http://localhost:4173"
+  },
+  "dependencies": {
+    "@expo-google-fonts/jua": "0.4.1",
+    "@kfonts/nanum-square-round": "0.2.0",
+    "@resvg/resvg-js": "2.6.2",
+    "fontverter": "^2.0.0",
+    "subset-font": "2.10.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12"
+  }
+}

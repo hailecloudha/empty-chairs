@@ -1,0 +1,88 @@
+name: 자료 받고 배포하기
+
+# 하루에 한 번 GenRank.com에 새 측정 주가 나왔는지 묻고, 나왔으면 다시 받아 사이트를 새로 만듭니다.
+# 키는 저장소 Settings > Secrets and variables > Actions 의 GENRANK_API_KEY 에만 둡니다.
+# 키가 없어도 실패하지 않고, 저장소에 들어 있는 자료(data/derived)로 사이트를 만듭니다.
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # UTC 21:23 = 한국 시간 오전 6:23. 새 주가 없으면 요청 두 번으로 끝납니다.
+    - cron: '23 21 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 같은 측정 주라도 자료를 다시 계산합니다
+        type: boolean
+        default: false
+
+permissions:
+  contents: write # 새로 받은 자료(data/derived)를 저장소에 남깁니다
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm test
+
+      - name: 지난번에 받은 API 응답 꺼내기
+        uses: actions/cache@v6
+        with:
+          path: .cache/genrank
+          key: genrank-${{ github.run_id }}
+          restore-keys: genrank-
+
+      - name: 새 측정 주 자료 받기
+        env:
+          GENRANK_API_KEY: ${{ secrets.GENRANK_API_KEY }}
+        run: node scripts/fetch.mjs --soft ${{ inputs.force && '--force' || '' }}
+
+      - name: 받은 자료를 저장소에 남기기
+        run: |
+          if [ -n "$(git status --porcelain data/derived)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/derived
+            git commit -m "자료 갱신: 측정 주 $(jq -r .week_start data/derived/latest.json)"
+            git push || echo "::warning::받은 자료를 저장소에 남기지 못했습니다. 이번 배포에는 반영되고, 다음 실행에서 다시 남깁니다."
+          fi
+
+      - id: pages
+        uses: actions/configure-pages@v6
+
+      - name: 사이트 만들기
+        env:
+          SITE_BASE: ${{ steps.pages.outputs.base_path }}/
+          SITE_URL: ${{ steps.pages.outputs.base_url }}
+          SITE_REPO: ${{ github.server_url }}/${{ github.repository }}
+        run: node scripts/build.mjs
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

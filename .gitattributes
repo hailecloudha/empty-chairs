@@ -1,0 +1,5 @@
+# 모든 글 파일은 LF로 둡니다.
+* text=auto eol=lf
+*.mp4 binary
+*.jpg binary
+*.png binary

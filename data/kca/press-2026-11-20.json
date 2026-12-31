@@ -1,0 +1,26 @@
+{
+  "source": {
+    "publisher": "한국소비자원 가격조사팀",
+    "title": "스드메는 추가 비용, 예식장은 보증인원 먼저 확인해야",
+    "date": "2026-11-20",
+    "url": "https://www.kca.go.kr/home/sub.do?menukey=4002&mode=view&no=1004582049",
+    "attachment": "261120_결혼서비스 3분기 가격 동향 분석_보도자료",
+    "licence": "공공누리 제0유형(자유이용)",
+    "read_at": "2026-12-29",
+    "method": "소비자원 누리집의 문서 바로보기 화면에서 본문을 읽고 숫자를 옮겨 적었습니다. 파일은 내려받지 않았습니다."
+  },
+  "facts": {
+    "meal_share": { "page": 2, "contracts": 93431, "meal_share_pct": 72.5, "text": "결혼식장 계약 93,431건에서 총계약 금액 가운데 식대가 72.5%" },
+    "cannot_lower": { "page": 8, "asked": 350, "fixed": 239, "fixed_pct": 68.3, "survey": "2026년 8월 결혼식장 350곳 응답", "text": "결혼식장 350곳 가운데 239곳(68.3%)이 처음 계약한 최소보증인원을 낮출 수 없다고 응답" },
+    "can_lower": { "page": 8, "halls": 111, "lower_20pct_or_more": 77, "no_price_change": 79, "raise_meal_price": 24, "text": "낮출 수 있다는 111곳 중 77곳은 20% 이상 낮출 수 있고, 24곳은 낮추면 1인당 식대를 올린다고 응답" },
+    "turnout": { "page": 8, "asked": 350, "ninety_or_more": 294, "ninety_or_more_pct": 84.0, "eighty_to_ninety": 50, "text": "하객이 보증인원에 못 미칠 때도 350곳 중 294곳(84.0%)은 보증인원의 90% 이상이 온다고 응답" },
+    "paid_for_absent": { "page": 3, "asked": 212, "count": 87, "pct": 41.0, "text": "계약 경험자 212명 중 87명(41.0%)이 실제 하객은 적었지만 최소보증인원만큼 식대를 냈다고 응답(복수응답)" },
+    "split_guarantee": { "page": 3, "inspected": 13, "applied": 4, "told_at_consult": 1, "written_in_contract": 1, "survey": "2026년 4~5월 현장 조사", "text": "각보증이 의심되는 예식장 13곳 중 4곳이 실제로 적용했고, 상담 때 미리 알린 곳과 첫 계약서에 적은 곳은 1곳씩" },
+    "contracts": { "page": 9, "analyzed": 15, "no_lowering": 8, "kids_separate": 4, "ticket_refund_unclear": 11, "caveat": "분쟁이 생겨 피해구제를 신청한 사례의 계약서라 전체 예식장의 실태와 다를 수 있음(보도자료 설명)" },
+    "advice": { "page": 3, "text": "최소보증인원을 줄일 수 있는지, 양가 보증인원을 합쳐 세는지(각보증 여부), 남은 식권은 어떻게 정산하는지를 미리 확인하고 계약서에 적어 두는 것이 좋다" }
+  },
+  "cases": {
+    "split": { "page": 9, "label": "따로 세는 계약(각보증) 사례", "groom": 74, "bride": 183, "groom_guarantee": 100, "bride_guarantee": 100, "billed_extra": 26, "text": "신랑·신부 쪽 각 100명으로 확정했는데 신부 쪽 183명, 신랑 쪽 74명이 와서 신랑 쪽 모자란 26명의 식대를 더 청구받음" },
+    "kids": { "page": 9, "label": "어린이 식대를 따로 받은 사례", "guarantee": 150, "adults": 130, "kids": 9, "text": "보증인원을 어른 150명으로 정했는데 어른 130명, 어린이 9명이 오자 150명분에 어린이 9명분을 더 청구받음" }
+  }
+}
