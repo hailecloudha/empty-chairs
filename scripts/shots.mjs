@@ -533,11 +533,12 @@ async function main() {
           await js('localStorage.clear()');
           await open('/');
           await js(`(() => { const [later, get] = [window.setTimeout, window.fetch]; window.quick = () => { window.setTimeout = (f, ms, ...a) => later(f, ms / 20, ...a); }; window.back = () => { window.setTimeout = later; window.fetch = get; }; window.quick(); window.fetch = (_, { signal }) => new Promise((ok, no) => signal.addEventListener('abort', () => no(new DOMException('', 'AbortError')))); return true; })()`);
+          // 빨리 돌리면 첫 글은 0.2초만 떠 있습니다. 컴퓨터가 바빠도 놓치지 않게 나온 글을 차례대로 적어 둡니다.
+          await js(`(() => { window.said = []; new MutationObserver(() => { const t = ${box}; if (t && t !== window.said.at(-1)) window.said.push(t); }).observe(document.querySelector('[data-region-out]'), { childList: true, subtree: true, characterData: true }); return true; })()`);
           await js(pickIt);
-          await expect('자료를 기다리는 동안 불러오는 중이라고 한다', box, /불러오는 중/);
-          await sleep(330);
-          await expect('4초가 넘으면 오래 걸린다고 한다', box, /평소보다 오래 걸립니다/);
-          await sleep(700);
+          await sleep(1030);
+          await expect('자료를 기다리는 동안 불러오는 중이라고 한다', 'window.said[0] ?? ""', /불러오는 중/);
+          await expect('4초가 넘으면 오래 걸린다고 한다', 'window.said[1] ?? ""', /평소보다 오래 걸립니다/);
           await expect('15초 안에 못 받으면 그만두고 다시 부르는 단추를 준다', box, /15초 안에 받지 못했습니다.*다시 불러오기/);
           await js(`window.fetch = () => Promise.resolve(new Response('', { status: 503 })); true`);
           await click('[data-retry]');

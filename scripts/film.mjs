@@ -36,6 +36,8 @@ const web = option('web', '');
 const FPS = 30;
 const VIDEO = { w: 1080, h: 1920 };
 const PHONE = { w: 390, h: 720, scale: 2.2, x: 111, y: 336 };
+// 이만큼 크게 찍어 줄입니다. 글꼴 가장자리를 다듬지 않도록 설정한 컴퓨터에서도 글자가 계단처럼 나오지 않습니다.
+const FINE = 2;
 const COLORS = { back: '#F9D3DC', ink: '#45262E' };
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -108,7 +110,7 @@ async function main() {
     };
 
     const screenFile = path.join(work, 'screen.mkv');
-    const encoder = ffmpeg(['-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'mjpeg', '-i', '-', '-vf', 'crop=trunc(iw/2)*2:trunc(ih/2)*2', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '8', '-pix_fmt', 'yuv420p', screenFile], { input: true });
+    const encoder = ffmpeg(['-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'mjpeg', '-i', '-', '-vf', `scale=${Math.round(PHONE.w * PHONE.scale)}:${Math.round(PHONE.h * PHONE.scale)}:flags=area`, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '8', '-pix_fmt', 'yuv420p', screenFile], { input: true });
     encoder.done.catch(() => {});
     // 어디서든 5초 넘게 답이 없으면 멈춘 자리를 알리고 끝냅니다.
     const within = async (promise, what) => {
@@ -288,7 +290,7 @@ async function main() {
 
     // ---------- 찍기 ----------
     await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
-    await cdp('Emulation.setDeviceMetricsOverride', { width: PHONE.w, height: PHONE.h, deviceScaleFactor: PHONE.scale, mobile: true });
+    await cdp('Emulation.setDeviceMetricsOverride', { width: PHONE.w, height: PHONE.h, deviceScaleFactor: PHONE.scale * FINE, mobile: true });
     if (camera) await cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
     await open('/');
     await js('localStorage.clear()');
@@ -462,7 +464,7 @@ async function main() {
     // ---------- 자막과 테두리 그리기 ----------
     const font = await captionFont();
     const page = async (html, width, height, name, { mayBeWide = false } = {}) => {
-      await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: FINE, mobile: false });
       await cdp('Page.navigate', { url: 'about:blank' });
       await sleep(80);
       const { frameTree } = await cdp('Page.getFrameTree');
@@ -473,8 +475,9 @@ async function main() {
       if (tooWide && mayBeWide) return null;
       if (tooWide) throw new Error(`자막이 화면보다 넓습니다: ${name}`);
       const { data } = await cdp('Page.captureScreenshot', { format: 'png' });
-      const file = path.join(work, `${name}.png`);
-      await writeFile(file, Buffer.from(data, 'base64'));
+      const [large, file] = [path.join(work, `${name}-large.png`), path.join(work, `${name}.png`)];
+      await writeFile(large, Buffer.from(data, 'base64'));
+      await ffmpeg(['-i', large, '-vf', `premultiply=inplace=1,scale=${width}:${height}:flags=area,unpremultiply=inplace=1`, file]).done;
       return file;
     };
     const { w, h } = VIDEO;
